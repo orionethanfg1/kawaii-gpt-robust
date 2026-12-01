@@ -26,6 +26,10 @@ import {
   opsIndicateForgetOrCorrect,
   shouldCollectForTurnReceipt
 } from '@core/conversation/assistant-memory-idempotency'
+export {
+  buildAssistantMemoryTurnKey,
+  ASSISTANT_COLLECTOR_EXTRACTOR_VERSION
+} from '@core/conversation/assistant-memory-idempotency'
 
 const MIRROR_KEY = 'kawaii-assistant-memory-v1'
 

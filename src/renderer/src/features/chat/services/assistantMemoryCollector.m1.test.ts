@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import {
   buildAssistantMemoryTurnKey,
   ASSISTANT_COLLECTOR_EXTRACTOR_VERSION
-} from './assistantMemoryCollector'
+} from '@core/conversation/assistant-memory-idempotency'
 
 describe('M1 buildAssistantMemoryTurnKey', () => {
   it('uses conversationId + assistantMessageId when both present', () => {

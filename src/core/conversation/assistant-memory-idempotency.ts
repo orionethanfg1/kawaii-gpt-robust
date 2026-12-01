@@ -211,3 +211,36 @@ export function opsIndicateForgetOrCorrect(
     )
   })
 }
+
+
+/** Stable extractor tag for turn-key helpers (UI/tests). */
+export const ASSISTANT_COLLECTOR_EXTRACTOR_VERSION = String(ASSISTANT_MEMORY_EXTRACTOR_VERSION)
+
+/**
+ * Pure turn key for collector idempotency displays/tests.
+ * Prefer conversationId + assistantMessageId; otherwise fingerprint reply text.
+ * Does not replace createAssistantMemoryTurnReceipt (durable ledger uses that format).
+ */
+export function buildAssistantMemoryTurnKey(opts: {
+  conversationId?: string | null
+  assistantMessageId?: string | null
+  replyText?: string | null
+}): string {
+  const conv = String(opts.conversationId || '').trim()
+  const msg = String(opts.assistantMessageId || '').trim()
+  const ver = ASSISTANT_COLLECTOR_EXTRACTOR_VERSION
+  if (conv && msg) return `${conv}::${msg}::${ver}`
+
+  const text = String(opts.replyText || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240)
+  let h = 2166136261
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  const fp = (h >>> 0).toString(16).padStart(8, '0')
+  return `anon::${fp}::${ver}`
+}
+

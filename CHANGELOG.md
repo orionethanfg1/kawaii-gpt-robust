@@ -1,3 +1,11 @@
+## 0.12.0-beta rev.jl
+
+- **Fix M1 tests:** exporta `buildAssistantMemoryTurnKey` + `ASSISTANT_COLLECTOR_EXTRACTOR_VERSION` desde el módulo puro de idempotencia; el test m1 ya no importa el collector (evita localStorage en Node).
+
+## 0.12.0-beta rev.jk
+
+- **M1 pure cerrado:** harness `memory-m1-restart-harness` simula reinicio (JSON round-trip), readback, crash-after-memory-before-receipt, failPersist y late-collect-after-forget. Tests 5/5 PASS. No muta store real; gate+collector+forgotten ya cableados en revisiones previas. M1 E2E Electron real sigue abierto.
+
 ## 0.12.0-beta rev.jj
 
 - **D3 consistencia visible/oculta del elenco documental:**
