@@ -6,6 +6,19 @@
 **Baseline de ejecución B0:** `ce4374b7c25f83bf92a49e1d06bed3362ecacee8` (`v0.12.0-beta`), Windows 11 Pro build 26300, Node `v24.19.0`, npm `12.0.2`; árbol de trabajo limpio al iniciar.
 **Fuente de verdad para el objetivo persistente:** este documento. El código y las pruebas actuales mandan sobre cualquier estado aspiracional de otros documentos.
 
+**Actualización de estado (2026-12-02, rev.jm):**
+- M2 pure (procedencia/confianza): `memory-provenance` + filtro drop-reject en collector. Corpus precisión/recall y UI de candidatos revisables siguen abiertos.
+- M1 E2E Electron real sigue abierto.
+
+**Actualización de estado (2026-12-01, rev.jl):**
+- M0 cerrado (rev.iz): export/import puro con preview+confirm UI, analyze contradicciones, apply solo con confirm.
+- M1 pure cerrado (rev.jk/jl): write-gate + forgotten ledger + `memory-m1-restart-harness` (JSON restart, crash-before-receipt, failPersist, late-after-forget). Tests pure PASS. **M1 E2E Electron real sigue abierto.**
+- D0–D3 document entity index + UI elenco (solo lectura + olvidar elenco) en rev.jj.
+- Sin ampliación de recolección biográfica ni iniciativa. Typecheck preexistente puede fallar; tests focalizados M1/memory PASS.
+- Gates abiertos: M1 E2E real, M2 procedencia/confianza, M3 retrieval tipado, M4 goals durables, B1.1+ (fakes/E2E camino real), B2–B9.
+- Prioridad sin cambio: no ampliar iniciativa hasta memoria confiable (M gates).
+
+
 ## 1. Objetivo de producto
 
 > **Kawaii es un asistente personal local-first que, con autorización, conserva objetivos y contexto entre conversaciones, interpreta señales permitidas de la actividad del usuario y decide si conviene ayudar, preguntar o esperar, manteniendo una personalidad y una relación continuas bajo límites controlables por el usuario.**

@@ -1,3 +1,16 @@
+## 0.12.0-beta rev.jn
+
+- **M2 provenance test fixes:** negación reconoce «ya no te gusta» / «olvida eso»; narrativa de escena no se promociona a `stable` por preferencias en el reply ajeno al claim.
+
+## 0.12.0-beta rev.jm
+
+- **M2 pure — procedencia/confianza de candidatos de memoria:**
+  - Módulo `memory-provenance`: dominio, provenance, confidence, decision (`auto_persist` | `review` | `reject`).
+  - Rechaza image/scene requests, negaciones y narrativa escénica sin preferencia explícita.
+  - Auto-persist solo señales explícitas de alta confianza.
+  - `collectAssistantMemoryFromReply` aplica `drop-reject` antes del reconcile (sin ampliar recolección).
+  - Tests unitarios M2. M1 E2E Electron y corpus precisión/recall siguen abiertos.
+
 ## 0.12.0-beta rev.jl
 
 - **Fix M1 tests:** exporta `buildAssistantMemoryTurnKey` + `ASSISTANT_COLLECTOR_EXTRACTOR_VERSION` desde el módulo puro de idempotencia; el test m1 ya no importa el collector (evita localStorage en Node).

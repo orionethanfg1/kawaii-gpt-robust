@@ -639,3 +639,4 @@ export {
 export type { ModelContextInfo } from './dynamic-context-budget'
 
 export * from './memory-write-log'
+export * from './memory-provenance'
