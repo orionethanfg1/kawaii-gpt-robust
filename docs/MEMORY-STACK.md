@@ -1,3 +1,7 @@
+> **SUPERSEDED (2026-12-07).** No usar para desarrollo actual.
+> Fuente de verdad: `docs/PERSISTENT-JARVIS-ROADMAP.md` + `docs/STATUS.md`.
+> Este documento se conserva solo como historial (Memory stack narrativo).
+
 # Memory stack (M0-M5)
 
 Modular user/assistant memory for KawaiiGPT Robust.

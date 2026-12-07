@@ -42,6 +42,7 @@ import { buildCharacterSystemPrompt, appearanceReminder, looksLikeAppearanceQues
 import { formatCapabilitiesForPrompt } from '@core/capabilities'
 import {
   buildSelectiveUserMemoryPrompt, buildRelationshipContinuityBlock } from '@core/conversation/user-memory'
+import { retrieveTypedMemory, classifyMemoryQueryKind } from '@core/conversation/memory-typed-retrieve'
 import { buildRelationshipStageRules } from '@core/conversation/selective-memory-context'
 import { buildMoodPromptBlock } from '@core/conversation/mood-memory'
 import {
@@ -637,7 +638,30 @@ export async function sendChatMessage(options: {
     userText: typeof userContent === 'string' ? userContent : ''
   })
   if (assistantMemPrompt) {
-    systemMessages.push({ role: 'system', content: assistantMemPrompt })
+    // M3 assistant typed: solo preferencias del asistente si la pregunta es sobre él
+    try {
+      const utxt = typeof userContent === 'string' ? userContent : ''
+      if (classifyMemoryQueryKind(utxt) === 'assistant_self') {
+        const ar = retrieveTypedMemory({
+          userText: utxt,
+          userMemory: null,
+          assistantMemory: assistantMemForPrompt,
+          allowAssistant: true,
+          charBudget: 280
+        })
+        if (ar.promptBlock) {
+          systemMessages.push({ role: 'system', content: ar.promptBlock })
+        } else if (assistantMemPrompt) {
+          systemMessages.push({ role: 'system', content: assistantMemPrompt })
+        }
+      } else if (assistantMemPrompt) {
+        systemMessages.push({ role: 'system', content: assistantMemPrompt })
+      }
+    } catch {
+      if (assistantMemPrompt) {
+        systemMessages.push({ role: 'system', content: assistantMemPrompt })
+      }
+    }
   }
   // E3 — episodic retrieval
   try {

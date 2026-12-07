@@ -1,3 +1,11 @@
+## 0.12.0-beta rev.jp
+
+- **Fix selective:** `buildUserMemoryPrompt` (texto vacío) vuelve a incluir **Anclas** pinned; el retrieve tipado no duplica identidad ni omite pins.
+
+- **M3 wire:** `buildSelectiveUserMemoryPrompt` prioriza `retrieveTypedMemory` (dominio + presupuesto; sin primer-gusto; greeting limpio).
+- **Orquestador:** preguntas `assistant_self` inyectan solo ítems tipados del asistente.
+- **Docs:** `STATUS.md` / `ROADMAP.md` apuntan al plan canónico; eliminados docs históricos 0.10/0.11; banners SUPERSEDED en planes de memoria/estabilización previos.
+
 ## 0.12.0-beta rev.jo
 
 - **M3 pure — retrieval tipado de memoria:**

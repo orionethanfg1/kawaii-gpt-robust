@@ -1,6 +1,6 @@
 import { extractFavorites, favoritesToStrings, mergeFavoriteStrings } from './favorites'
 import { wantsDocumentOrStoryQuery } from '../chat/document-query-intent'
-import { retrieveTypedMemory } from './memory-typed-retrieve'
+import { retrieveTypedMemory, type MemoryQueryKind } from './memory-typed-retrieve'
 /**
  * Long-term user memory for companion + harness continuity.
  *
@@ -193,17 +193,18 @@ export function buildUserMemoryPrompt(mem?: UserMemory | null): string {
   return buildSelectiveUserMemoryPrompt(mem, "")
 }
 
-/** Layered memory: anchors always; likes/goals/people only when relevant. */
+/** Layered memory: M3 typed retrieve + identity anchors. No first-like dump. */
 export function buildSelectiveUserMemoryPrompt(
   mem?: UserMemory | null,
   userText?: string,
   opts?: { messageCount?: number; longChat?: boolean; includeIdentity?: boolean }
 ): string {
   if (!mem) return ""
-  const q = String(userText || "").toLowerCase()
-  const bits: string[] = []
+  const q = String(userText || "")
   const msgCount = Math.max(0, opts?.messageCount ?? 0)
   const longChat = opts?.longChat === true || msgCount >= 16
+  const bits: string[] = []
+
   if (opts?.includeIdentity !== false) {
     if (mem.userName) bits.push("Nombre (identidad): " + mem.userName)
     if (mem.preferredName && mem.preferredName !== mem.userName) {
@@ -212,195 +213,80 @@ export function buildSelectiveUserMemoryPrompt(
       bits.push("Nombre: " + mem.preferredName)
     }
   }
-  const asksName =
-    /\b(mi nombre|c[oó]mo me (?:llamas|dices)|qu[eé] apodo|apodo para m[ií]|ll[aá]mame)\b/i.test(q)
-  if (asksName && mem.nicknames?.length) {
+
+  let typedKind: MemoryQueryKind = 'general'
+  const qEmpty = !q.trim()
+  try {
+    const typed = retrieveTypedMemory({
+      userText: q,
+      userMemory: mem,
+      charBudget: longChat ? 480 : 340,
+      allowAssistant: false
+    })
+    typedKind = typed.kind
+    if (typed.kind === 'assistant_self') {
+      // Host must not inject user likes when asking about the assistant
+      return bits.length
+        ? "[MEMORIA - capas; no inventario completo]\n" +
+          bits.join("\n") +
+          "\nNo inyectes gustos del usuario; la pregunta es sobre el asistente."
+        : ""
+    }
+    if (typed.promptBlock && !qEmpty) {
+      // Drop the M3 header / footer; skip identity lines already covered above
+      const body = typed.promptBlock
+        .split("\n")
+        .filter((line) => line && !line.startsWith("[MEMORIA tipada"))
+        .filter((line) => !/^Integra con naturalidad|^No copies gustos/i.test(line))
+        .filter((line) => !/^Identidad usuario:/i.test(line))
+      for (const line of body) {
+        if (!bits.some((b) => b === line || (b.length > 12 && line.includes(b.slice(0, 40))))) {
+          bits.push(line)
+        }
+      }
+    }
+  } catch {
+    /* typed optional */
+  }
+
+  // Nickname / appearance only when asked
+  const ql = q.toLowerCase()
+  if (/\b(mi nombre|c[oó]mo me (?:llamas|dices)|apodo|ll[aá]mame)\b/i.test(ql) && mem.nicknames?.length) {
     bits.push("Apodos OK del USUARIO: " + mem.nicknames.slice(0, 4).join(", "))
   }
-  const asksRelationship =
-    /\b(nuestra relaci[oó]n|nuestro v[ií]nculo|c[oó]mo vamos|qu[eé] sabes de m[ií]|qu[eé] recuerdas de m[ií])\b/i.test(
-      q
-    )
   if (
-    asksRelationship &&
-    mem.relationshipSummary &&
-    !isGeneratedRelationshipSummary(mem.relationshipSummary)
+    /\b(apariencia|c[oó]mo me veo|mi aspecto|mi cabello|mi foto)\b/i.test(ql) &&
+    (mem.appearanceNotes || "").trim()
   ) {
-    bits.push("Vínculo: " + mem.relationshipSummary.slice(0, 160))
-  }
-  const asksAppearance =
-    /\b(apariencia|c[oó]mo me veo|mi aspecto|mi cabello|mi pelo|mis ojos|mi estatura|mi foto|mi imagen)\b/i.test(
-      q
-    )
-  if (asksAppearance && (mem.appearanceNotes || "").trim()) {
     bits.push(
       "Apariencia del USUARIO (no la del asistente): " +
         String(mem.appearanceNotes).trim().slice(0, 280)
     )
   }
+
+  // Pinned anchors: always on empty prompt (buildUserMemoryPrompt) or when typed had no domain lines
   const pinned = (mem.factEntries || [])
     .filter((f) => f.pinned)
-    .map((f) => String(f.text || '').trim().slice(0, 160))
+    .map((f) => String(f.text || "").trim().slice(0, 160))
     .filter(Boolean)
-  const greetingOnly = q.length > 0 && q.length < 12
-  // Asking about the assistant's tastes — do NOT inject the user's likes
-  const aboutAssistantSelf =
-    /\b(te gusta|te gustan|te encanta|te apasiona|disfrutas|prefieres)\b/i.test(q) ||
-    /\b(qu[eé]|algo|cu[aá]l(?:es)?)\b.{0,40}\b(guste|gustan|encante)\b.{0,20}\b(a ti|tuy[oa]|tuyo|tuya)\b/i.test(q) ||
-    /\b(tus gustos|tu favorito|tu color favorito|lo que a ti)\b/i.test(q) ||
-    /\bdime algo que te guste\b/i.test(q)
-  const wantsFood =
-    !aboutAssistantSelf &&
-    /caf[eé]|moka|mocha|t[eé]|comida|favorit|hambre|cocina/i.test(q)
-  const wantsUserLikes =
-    !aboutAssistantSelf &&
-    (wantsFood || /\b(me gusta|mis gustos|mi favorito|lo que me gusta)\b/i.test(q))
-  const asksDislikes = /\b(qu[eé] no me gusta|mis disgustos|qu[eé] detesto)\b/i.test(q)
-  const wantsGoals = /meta|objetivo|proyecto|libro|plan|enfoque/i.test(q)
-  const wantsPeople =
-    /amigo|amiga|hermano|hermana|familia|persona|novio|novia|personaje|libro|novela|protagonista/i.test(
-      q
-    )
-  const likes = (mem.likes || []).map(normalizeLikePhrase).filter(Boolean)
-  const dislikes = (mem.dislikes || []).map(normalizeLikePhrase).filter(Boolean)
-  const favorites = (mem.favorites || [])
-    .map((favorite) => String(favorite || '').trim().slice(0, 64))
-    .filter(Boolean)
-  const queryTokens = q
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .split(/[^a-z0-9]+/i)
-    .filter((w) => w.length >= 4)
-  const matchesQuery = (item: string) => {
-    const normalized = item
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-    return queryTokens.some((word) => normalized.includes(word))
-  }
-  const asksMemory =
-    !q.trim() ||
-    /\b(recuerdas|te acuerdas|qu[eé] sabes de m[ií]|qu[eé] recuerdas|retomemos|continuemos con)\b/i.test(
-      q
-    )
-  const standingInstructions = (mem.standingInstructions || [])
-    .map((instruction) => String(instruction || '').trim().slice(0, 140))
+    .slice(0, qEmpty ? 4 : 2)
+  const standing = (mem.standingInstructions || [])
+    .map((s) => String(s || "").trim().slice(0, 140))
     .filter(Boolean)
     .slice(0, 2)
-  const relevantPins = asksMemory
-    ? pinned.slice(0, 3)
-    : pinned.filter(matchesQuery).slice(0, 2)
-  const selectedPins = relevantPins.filter(
-    (pin) =>
-      !standingInstructions.some(
-        (instruction) => instruction.toLocaleLowerCase() === pin.toLocaleLowerCase()
+  const hasDomainBits = bits.some(
+    (b) =>
+      /Preferencias|Metas|Personas|Recuerdos|Documento|Favoritos|Gustos|Anclas|Instrucciones/i.test(
+        b
       )
   )
-  if (standingInstructions.length) {
-    bits.push('Instrucciones estables del usuario: ' + standingInstructions.join('; '))
-  }
-  if (selectedPins.length) bits.push('Anclas: ' + selectedPins.join('; '))
-
-  if (!aboutAssistantSelf && favorites.length && !greetingOnly) {
-    const relevantFavorites = favorites.filter(matchesQuery)
-    const selectedFavorites = wantsUserLikes
-      ? favorites.slice(0, longChat ? 4 : 3)
-      : relevantFavorites.slice(0, 2)
-    if (selectedFavorites.length) {
-      bits.push(
-        "Favoritos del USUARIO (anclas; no son tuyos): " + selectedFavorites.join(", ")
-      )
+  if (typedKind !== 'greeting' && (qEmpty || !hasDomainBits)) {
+    if (pinned.length && !bits.some((b) => b.startsWith("Anclas:"))) {
+      bits.push("Anclas: " + pinned.join("; "))
     }
-  }
-
-  if (!greetingOnly) {
-    if (wantsUserLikes && likes.length) {
-      bits.push(
-        "Gustos del USUARIO (no son tuyos): " + likes.slice(0, longChat ? 4 : 3).join(", ")
-      )
+    if (standing.length && !bits.some((b) => b.startsWith("Instrucciones"))) {
+      bits.push("Instrucciones estables del usuario: " + standing.join("; "))
     }
-    if ((wantsFood || asksDislikes) && dislikes.length) {
-      const selectedDislikes = asksDislikes
-        ? dislikes.slice(0, 4)
-        : dislikes.filter(matchesQuery).slice(0, 2)
-      if (selectedDislikes.length) {
-        bits.push("No le gusta al USUARIO: " + selectedDislikes.join(", "))
-      }
-    }
-    if (wantsGoals && mem.goals?.length) {
-      bits.push(
-        "Metas: " +
-          mem.goals
-            .slice(0, longChat ? 3 : 2)
-            .map((goal) => String(goal || '').trim().slice(0, 100))
-            .filter(Boolean)
-            .join("; ")
-      )
-    }
-    if (
-      wantsGoals &&
-      mem.currentFocus &&
-      !mem.goals?.some((goal) => goal.toLowerCase().trim() === mem.currentFocus?.toLowerCase().trim())
-    ) {
-      bits.push("Enfoque: " + mem.currentFocus.slice(0, 80))
-    }
-    const people = mem.people || []
-    const mentionedPeople = people.filter((p) => {
-      const n = String(p.name || '').trim()
-      return n.length >= 3 && q.includes(n.toLowerCase())
-    })
-    if (mentionedPeople.length) {
-      bits.push(
-        "Personas ya conocidas (no digas que no las conoces): " +
-          mentionedPeople
-            .map((p) => p.name + (p.relation ? " (" + p.relation + ")" : ""))
-            .join("; ")
-      )
-    } else if (wantsPeople && people.length) {
-      bits.push(
-        "Personas: " +
-          people
-            .slice(0, longChat ? 3 : 2)
-            .map(
-              (p) =>
-                String(p.name || '').trim().slice(0, 32) +
-                (p.relation ? " (" + String(p.relation).trim().slice(0, 32) + ")" : "")
-            )
-            .join("; ")
-      )
-    }
-    const wantsDoc = wantsDocumentOrStoryQuery(q)
-    const facts = flattenFacts(mem).filter((f) => {
-      if (pinned.some((pin) => pin.toLowerCase() === f.toLowerCase())) return false
-      // DOC_READ / DOC_INDEX only when the user is talking about the book
-      if (/^DOC_(READ|INDEX)\b/i.test(String(f)) && !wantsDoc) return false
-      return true
-    })
-    if (facts.length && queryTokens.length) {
-      const hit = facts.filter(matchesQuery).slice(0, longChat ? 3 : 2)
-      if (hit.length) {
-        bits.push("Recuerdos relacionados: " + hit.map((fact) => fact.slice(0, 160)).join("; "))
-      }
-    }
-  }
-  // M3: typed retrieve audit — drop preference/episode lines on greeting or zero-relevance general
-  try {
-    const typed = retrieveTypedMemory({
-      userText: q,
-      userMemory: mem,
-      charBudget: longChat ? 420 : 320,
-      allowAssistant: false
-    })
-    if (typed.kind === 'greeting') {
-      const filtered = bits.filter(
-        (b) =>
-          /nombre|trato|identidad|instrucciones|apodos|anclas/i.test(b) &&
-          !/gustos|favoritos|metas|recuerdos relacionados/i.test(b)
-      )
-      bits.splice(0, bits.length, ...filtered)
-    }
-  } catch {
-    /* typed retrieve optional */
   }
 
   if (!bits.length) return ""

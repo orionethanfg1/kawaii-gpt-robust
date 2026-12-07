@@ -6,8 +6,10 @@
 **Baseline de ejecución B0:** `ce4374b7c25f83bf92a49e1d06bed3362ecacee8` (`v0.12.0-beta`), Windows 11 Pro build 26300, Node `v24.19.0`, npm `12.0.2`; árbol de trabajo limpio al iniciar.
 **Fuente de verdad para el objetivo persistente:** este documento. El código y las pruebas actuales mandan sobre cualquier estado aspiracional de otros documentos.
 
-**Actualización de estado (2026-12-07, rev.jo):**
-- M3 pure: `memory-typed-retrieve` (query tipada, dominio, presupuesto, sin primer-gusto). M4 y M1 E2E Electron siguen abiertos.
+**Actualización de estado (2026-12-07, rev.jp):**
+- **M3 cerrado (pure + wire):** `memory-typed-retrieve` es la vía de selección en `buildSelectiveUserMemoryPrompt`; orquestador usa retrieve tipado para `assistant_self`. Sin fallback a primer gusto. Greeting no inyecta likes.
+- Docs: STATUS/ROADMAP alineados; planes 0.10/0.11 y smoke antiguos eliminados; planes companion/estabilización marcados SUPERSEDED.
+- Abiertos: M1 E2E Electron, corpus/UI M2, M4, T (tiempo/clima), A (actividades), B1.1+.
 
 **Actualización de estado (2026-12-02, rev.jm):**
 - M2 pure (procedencia/confianza): `memory-provenance` + filtro drop-reject en collector. Corpus precisión/recall y UI de candidatos revisables siguen abiertos.

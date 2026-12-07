@@ -1,3 +1,7 @@
+> **SUPERSEDED (2026-12-07).** No usar para desarrollo actual.
+> Fuente de verdad: `docs/PERSISTENT-JARVIS-ROADMAP.md` + `docs/STATUS.md`.
+> Este documento se conserva solo como historial (Plan estabilización (histórico)).
+
 # Plan de estabilización: asistente de escritorio + companion
 
 **Propósito:** convertir la beta actual en una aplicación confiable para uso diario antes de ampliar su autonomía. Este plan se puede entregar a otra IA, incluso si no puede abrir el repositorio: define el orden de trabajo, los límites de seguridad, comandos, pruebas, criterios de aceptación y el formato de evidencia que debe devolver.

@@ -1,3 +1,7 @@
+> **SUPERSEDED (2026-12-07).** No usar para desarrollo actual.
+> Fuente de verdad: `docs/PERSISTENT-JARVIS-ROADMAP.md` + `docs/STATUS.md`.
+> Este documento se conserva solo como historial (Capa decisión (histórico)).
+
 # Capa de decisión + convivencia Jarvis / Companion
 
 **Estado:** plan de producto e ingeniería (0.12.x → 0.13)  

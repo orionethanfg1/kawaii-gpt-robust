@@ -188,6 +188,11 @@ export function indexUserMemoryItems(mem?: UserMemory | null): TypedMemoryItem[]
   })
   if (mem.appearanceNotes) push('appearance', mem.appearanceNotes, 0.7, 'app', 0)
   if (mem.relationshipSummary) push('relationship', mem.relationshipSummary, 0.65, 'rel', 0)
+  (mem.factEntries || []).forEach((fe, i) => {
+    const text = String(fe?.text || '').trim()
+    if (!text) return
+    if (fe.pinned) push('instruction', text, 0.92, 'pin', i)
+  })
   flattenFacts(mem).forEach((f, i) => {
     if (/^DOC_/i.test(f)) push('document', f, 0.7, 'doc', i)
     else push('episode', f, 0.55, 'fact', i)

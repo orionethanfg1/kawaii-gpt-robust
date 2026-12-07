@@ -3,36 +3,33 @@
 | Campo | Valor |
 |-------|--------|
 | Versión | **0.12.0-beta** |
-| Revisión | **rev.jd** |
-| Un residente LLM | **rev.gj + rev.gk** (sin reload por Auto suave) |
+| Revisión | **rev.jp** |
+| Fuente de verdad del objetivo persistente | `docs/PERSISTENT-JARVIS-ROADMAP.md` |
+| Fecha de esta nota | 2026-12-07 |
 
-Última actualización docs: **rev.jd**.
+## Gates memoria (M)
 
-## Rev.iu — Rendimiento de interacción
+| Gate | Estado |
+|------|--------|
+| M0 snapshot export/import + confirm | **Cerrado** |
+| M1 pure (write-gate, forgotten, harness reinicio) | **Cerrado** (E2E Electron real **abierto**) |
+| M2 pure provenance + drop-reject | **Cerrado** (corpus precisión/recall + UI review **abiertos**) |
+| M3 retrieval tipado + cableado orquestador | **Cerrado** (rev.jo pure, **rev.jp** wire) |
+| M4 goals durables + iniciativa por objetivo | **Abierto** |
 
-- La barra lateral observa solo los metadatos visibles de conversaciones; streaming y cambios de mensajes ya no reconstruyen la lista.
-- El borrador de chat no vuelve a escanear estados de lectura documental en cada pulsación.
-- Inputs de texto de ajustes agrupan confirmaciones y las vacían al salir del panel; la persistencia evita escrituras de identidad/visual y snapshots rotativos cuando no cambiaron sus datos.
-- Chat, entrada y sidebar ignoran renders causados solo por renderizado del padre, manteniendo las suscripciones funcionales propias.
+## Otros
 
-## Rev.it — Visibilidad del panel de plugins
+| Track | Estado |
+|-------|--------|
+| D0–D3 documento/elenco | Cerrado |
+| B1.1+ fakes/E2E regresión | Abierto (fallos baseline conversation conocidos) |
+| T conciencia temporal/clima | Planificado (no implementado) |
+| A actividades (ajedrez/aventura/resumen) | Planificado (no implementado) |
 
-- El contenedor emergente de plugins tiene prioridad de apilamiento sobre la lista de mensajes para que la conversación no lo tape al abrirlo.
+## Documentación canónica
 
-## Rev.il — Iniciativas y diagnóstico de runtimes
+- Objetivo Jarvis/companion: `docs/PERSISTENT-JARVIS-ROADMAP.md`
+- Changelog de revisiones: `CHANGELOG.md`
+- Misión producto: `docs/MISSION.md`
 
-- Las iniciativas pueden empezar una conversación útil aunque no exista una meta pendiente persistida; las decisiones siguen a cargo del LLM y el texto no usa fallback prefabricado.
-- La iniciativa selecciona un solo protocolo/runtime. LM Studio usa `localOpenAIBaseUrl`; Ollama usa `localBaseUrl`; ya no hay reintentos enviando el protocolo del otro proveedor. Los mensajes también limpian surrogate UTF-16 incompletos antes de serializar.
-- La app escribe `userData/diagnostics/local-runtime.jsonl` con motivos de programación/bloqueo y metadatos de solicitudes locales. Se excluye el contenido de mensajes/prompts y el log rota a 512 KB.
-
-## Rev.ik — Iniciativas independientes
-
-- El timer de iniciativas y la evaluación LLM ya no dependen de que la memoria del usuario conserve metas o enfoque; el modelo recibe el contexto reciente para decidir si existe un seguimiento natural.
-- Cambiar modelo, runtime o endpoints locales reprograma la evaluación.
-- Un error inesperado ya no deja el ciclo sin timer: se registra y se intenta programar de nuevo.
-
-## Rev.ij — Memoria contextual
-
-- La recuperación de memoria queda acotada al tema de la consulta; los saludos no reciben inventarios ni anclas irrelevantes.
-- La revisión LLM del recuerdo del usuario se ejecuta solo ante señales explícitas y usa el runtime local; aplica solo datos fundamentados en el mensaje y descarta resultados si la memoria cambió mientras tanto.
-- Los estados emocionales pasajeros permanecen en la memoria temporal con vencimiento, no como hechos biográficos permanentes.
+Planes históricos de memoria/estabilización anteriores a M0–M3 quedan **superseded** por el roadmap persistente.

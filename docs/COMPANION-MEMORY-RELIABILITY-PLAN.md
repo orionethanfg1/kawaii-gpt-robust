@@ -1,3 +1,7 @@
+> **SUPERSEDED (2026-12-07).** No usar para desarrollo actual.
+> Fuente de verdad: `docs/PERSISTENT-JARVIS-ROADMAP.md` + `docs/STATUS.md`.
+> Este documento se conserva solo como historial (Plan companion memoria (histórico)).
+
 # Plan de desarrollo: memoria fiable y evolución del companion
 
 **Progreso:** Agenda chat shortcut (create/listo/posponer sin LLM) + title strip (rev.cv). **Progreso:** Estabilidad UI chrome + B7 compact (rev.cr). **Progreso:** A4 agenda UI tab (rev.cp). **Progreso:** A3 lead+insist+learn (rev.co). **Progreso:** A2 due engine + main scheduler + OS notify once (rev.cn). **Progreso:** B2b mood+timestamps + A0/A1 agenda parse (rev.cm). **Estado:** plan de implementación, no afirmación de que todos los bloques estén completos. **Plan refinado (2026-10-10):** B2b con conciencia temporal + carril Agenda modular (talk/reminder) según mejores prácticas.  
