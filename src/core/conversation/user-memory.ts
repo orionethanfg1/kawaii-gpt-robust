@@ -1,5 +1,6 @@
 import { extractFavorites, favoritesToStrings, mergeFavoriteStrings } from './favorites'
 import { wantsDocumentOrStoryQuery } from '../chat/document-query-intent'
+import { retrieveTypedMemory } from './memory-typed-retrieve'
 /**
  * Long-term user memory for companion + harness continuity.
  *
@@ -382,6 +383,26 @@ export function buildSelectiveUserMemoryPrompt(
       }
     }
   }
+  // M3: typed retrieve audit — drop preference/episode lines on greeting or zero-relevance general
+  try {
+    const typed = retrieveTypedMemory({
+      userText: q,
+      userMemory: mem,
+      charBudget: longChat ? 420 : 320,
+      allowAssistant: false
+    })
+    if (typed.kind === 'greeting') {
+      const filtered = bits.filter(
+        (b) =>
+          /nombre|trato|identidad|instrucciones|apodos|anclas/i.test(b) &&
+          !/gustos|favoritos|metas|recuerdos relacionados/i.test(b)
+      )
+      bits.splice(0, bits.length, ...filtered)
+    }
+  } catch {
+    /* typed retrieve optional */
+  }
+
   if (!bits.length) return ""
   return (
     "[MEMORIA - capas; no inventario completo]\n" +

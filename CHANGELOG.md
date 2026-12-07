@@ -1,3 +1,12 @@
+## 0.12.0-beta rev.jo
+
+- **M3 pure — retrieval tipado de memoria:**
+  - `memory-typed-retrieve`: `classifyMemoryQueryKind`, índice de ítems con id/dominio/lado, score por relevancia+confianza, presupuesto de caracteres.
+  - Sin fallback a «primer gusto/fact» cuando no hay match (greeting no inyecta likes).
+  - `assistant_self` solo devuelve preferencias del asistente; el resto filtra lado usuario.
+  - `buildSelectiveUserMemoryPrompt` aplica filtro greeting vía M3.
+  - Tests unitarios. UI corpus M2, M1 E2E Electron, M4 siguen abiertos.
+
 ## 0.12.0-beta rev.jn
 
 - **M2 provenance test fixes:** negación reconoce «ya no te gusta» / «olvida eso»; narrativa de escena no se promociona a `stable` por preferencias en el reply ajeno al claim.
