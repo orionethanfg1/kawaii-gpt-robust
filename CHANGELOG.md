@@ -1,3 +1,11 @@
+## 0.12.0-beta rev.jr
+
+- **M2 corpus + cola de revisión:**
+  - `memory-provenance-corpus.test.ts` (casos ES auto/review/reject).
+  - `memory-review-queue` puro (enqueue, resolve accept/reject).
+  - `collectAssistantMemoryFromReply` expone `reviewCandidates`; collector los guarda en `memoryReviewQueue` (settings soft).
+  - UI en `UserMemoryPanel`: aceptar / descartar candidatos ambiguos sin auto-persistir.
+
 ## 0.12.0-beta rev.jq
 
 - **T conciencia temporal (pure + wire):**

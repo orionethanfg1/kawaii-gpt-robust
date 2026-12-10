@@ -171,5 +171,5 @@
   "engines": {
     "node": ">=20"
   },
-  "kawaiiRevision": "jq"
+  "kawaiiRevision": "jr"
 }

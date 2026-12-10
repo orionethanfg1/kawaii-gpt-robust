@@ -79,6 +79,10 @@ const QUOTE_RE = /[«"].{3,}[»"]|^\s*>\s+/m
 const FIRST_PERSON_ASSISTANT_RE =
   /\b(me\s+gusta|prefiero|odio|me\s+encant[ao]|soy\s+de\s+las\s+que|a\s+m[ií]\s+me)\b/i
 
+/** Too vague to store as a preference. */
+const FILLER_ONLY_RE =
+  /^(tal\s+vez|quiz[aá]s?|no\s+s[eé]|ok|vale|claro|bueno|este|eso|esto|nada|algo|pues|hmm+|eh+|ah+)$/i
+
 /** Auto-persist threshold (explicit + high confidence). */
 export const M2_AUTO_PERSIST_MIN_CONFIDENCE = 0.78
 
@@ -114,6 +118,19 @@ export function assessMemoryCandidate(input: AssessMemoryCandidateInput): Memory
       evidence: text,
       decision: 'reject',
       reasons: ['empty']
+    }
+  }
+
+  if (FILLER_ONLY_RE.test(text) || (text.length < 4 && !EXPLICIT_PREF_RE.test(text))) {
+    return {
+      text,
+      field,
+      domain: 'reject',
+      provenance: 'unknown',
+      confidence: 0.1,
+      evidence: text,
+      decision: 'reject',
+      reasons: ['filler-or-too-short']
     }
   }
 
@@ -198,9 +215,39 @@ export function assessMemoryCandidate(input: AssessMemoryCandidateInput): Memory
       }
     }
   } else if (EXPLICIT_PREF_RE.test(replyText) && domain !== 'reject' && domain !== 'episode') {
-    // Reply has pref language but candidate text is not the pref → do not force stable
-    confidence = Math.max(confidence, 0.5)
-    reasons.push('pref-language-in-reply-only')
+    // Reply carries explicit pref; candidate is the object phrase (e.g. "el café de olla")
+    const substantive =
+      text.length >= 4 &&
+      !FILLER_ONLY_RE.test(text) &&
+      !/^(el|la|los|las|un|una|de|del|en|con|por|para)\b$/i.test(text)
+    if (substantive) {
+      confidence = Math.max(confidence, 0.82)
+      reasons.push('explicit-pref-in-reply-with-object')
+      if (side === 'assistant') {
+        provenance = provenance === 'unknown' || provenance === 'scene_narrative' ? 'assistant_self' : provenance
+      }
+      if (side === 'user') {
+        provenance = provenance === 'unknown' ? 'user_explicit' : provenance
+      }
+      if (domain !== 'relational') domain = 'stable'
+    } else {
+      confidence = Math.max(confidence, 0.5)
+      reasons.push('pref-language-in-reply-only')
+    }
+  } else if (
+    EXPLICIT_PREF_RE.test(userText) &&
+    domain !== 'reject' &&
+    domain !== 'episode' &&
+    text.length >= 4 &&
+    !FILLER_ONLY_RE.test(text)
+  ) {
+    confidence = Math.max(confidence, 0.82)
+    reasons.push('explicit-pref-in-user-with-object')
+    if (side === 'user') provenance = provenance === 'unknown' ? 'user_explicit' : provenance
+    if (side === 'assistant') {
+      provenance = provenance === 'unknown' ? 'assistant_self' : provenance
+    }
+    if (domain !== 'relational') domain = 'stable'
   }
 
   // Scene narrative without explicit pref → reject stable
@@ -215,22 +262,24 @@ export function assessMemoryCandidate(input: AssessMemoryCandidateInput): Memory
     reasons.push('scene-narrative')
   }
 
-  // Decision
+  // Decision — episode/temporal/meta go to review (not silent reject by low conf)
   let decision: MemoryCandidateDecision = 'review'
-  if (domain === 'reject' || confidence < 0.35) {
+  if (domain === 'reject') {
     decision = 'reject'
+  } else if (domain === 'episode' || domain === 'temporal' || domain === 'meta') {
+    decision = 'review'
   } else if (
     confidence >= M2_AUTO_PERSIST_MIN_CONFIDENCE &&
     (provenance === 'user_explicit' || provenance === 'assistant_self') &&
     (domain === 'stable' || domain === 'relational')
   ) {
     decision = 'auto_persist'
-  } else if (domain === 'episode' || domain === 'temporal' || domain === 'meta') {
-    decision = 'review'
   } else if (confidence >= 0.55) {
     decision = 'review'
-  } else {
+  } else if (confidence < 0.35) {
     decision = 'reject'
+  } else {
+    decision = 'review'
   }
 
   if (!reasons.length) reasons.push('default-heuristic')

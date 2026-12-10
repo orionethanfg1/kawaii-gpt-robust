@@ -3,7 +3,7 @@
 | Campo | Valor |
 |-------|--------|
 | Versión | **0.12.0-beta** |
-| Revisión | **rev.jq** |
+| Revisión | **rev.jr** |
 | Fuente de verdad del objetivo persistente | `docs/PERSISTENT-JARVIS-ROADMAP.md` |
 | Fecha de esta nota | 2026-12-07 |
 
@@ -13,8 +13,8 @@
 |------|--------|
 | M0 snapshot export/import + confirm | **Cerrado** |
 | M1 pure (write-gate, forgotten, harness reinicio) | **Cerrado** (E2E Electron real **abierto**) |
-| M2 pure provenance + drop-reject | **Cerrado** (corpus precisión/recall + UI review **abiertos**) |
-| M3 retrieval tipado + cableado orquestador | **Cerrado** (rev.jo pure, **rev.jq** wire) |
+| M2 pure + corpus + review queue/UI | **Cerrado** (ampliar corpus sigue siendo mejora continua) |
+| M3 retrieval tipado + cableado orquestador | **Cerrado** (rev.jo pure, **rev.jr** wire) |
 | M4 goals durables + iniciativa por objetivo | **Abierto** |
 
 ## Otros

@@ -15,7 +15,7 @@ import {
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useDebouncedCommit } from '@shared/lib/hooks/useDebouncedCommit'
-import { Brain, Pin, Trash2, Plus, User, Download, Upload } from 'lucide-react'
+import { Brain, Pin, Trash2, Plus, User, Download, Upload, Check, X } from 'lucide-react'
 import {
   assistantLikeLabels,
   inferAssistantGender
@@ -57,6 +57,84 @@ import {
   subscribeMemoryCollectStatus,
   formatMemoryCollectStatus
 } from '@core/conversation/memory-collect-status'
+
+
+function ReviewQueueSection() {
+  const queue = (useSettingsStore((s) => (s.settings as { memoryReviewQueue?: Array<{
+    id: string
+    text: string
+    field: string
+    confidence: number
+    side: string
+  }> }).memoryReviewQueue) || []) as Array<{
+    id: string
+    text: string
+    field: string
+    confidence: number
+    side: string
+  }>
+  if (!queue.length) return null
+
+  const resolve = async (id: string, resolution: 'accept' | 'reject') => {
+    const { resolveReviewItem } = await import('@core/conversation/memory-review-queue')
+    const cur = (useSettingsStore.getState().settings as { memoryReviewQueue?: typeof queue }).memoryReviewQueue || []
+    const r = resolveReviewItem(cur as never, id, resolution)
+    useSettingsStore.getState().update({ memoryReviewQueue: r.queue } as never)
+    if (resolution === 'accept' && r.accepted && r.accepted.side === 'assistant') {
+      const prev = useSettingsStore.getState().settings.assistantMemory || emptyAssistantMemory()
+      const field = r.accepted.field
+      const text = r.accepted.text
+      const next = { ...prev, updatedAt: Date.now() } as AssistantMemory
+      if (field === 'likes') next.likes = [...(prev.likes || []), text].slice(0, 24)
+      else if (field === 'dislikes') next.dislikes = [...(prev.dislikes || []), text].slice(0, 16)
+      else if (field === 'habits') next.habits = [...(prev.habits || []), text].slice(0, 16)
+      else if (field === 'relational') next.relational = [...(prev.relational || []), text].slice(0, 16)
+      useSettingsStore.getState().update({ assistantMemory: next })
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3 space-y-2">
+      <p className="text-[11px] font-medium text-amber-900">
+        Candidatos a memoria (revisión M2)
+      </p>
+      <p className="text-[10px] text-kawaii-text-muted">
+        No se guardaron solos: confírmalos o descártalos.
+      </p>
+      <ul className="space-y-1.5">
+        {queue.slice(0, 12).map((item) => (
+          <li
+            key={item.id}
+            className="flex items-start gap-2 text-[11px] bg-white/80 rounded-lg px-2 py-1.5 border border-kawaii-border"
+          >
+            <div className="flex-1 min-w-0">
+              <p className="truncate font-medium text-kawaii-text">{item.text}</p>
+              <p className="text-[10px] text-kawaii-text-muted">
+                {item.side} · {item.field} · conf {(item.confidence * 100).toFixed(0)}%
+              </p>
+            </div>
+            <button
+              type="button"
+              className="p-1 rounded text-emerald-600 hover:bg-emerald-50"
+              title="Aceptar"
+              onClick={() => void resolve(item.id, 'accept')}
+            >
+              <Check className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              className="p-1 rounded text-rose-600 hover:bg-rose-50"
+              title="Descartar"
+              onClick={() => void resolve(item.id, 'reject')}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 function updateMemory(patch: Partial<UserMemory>) {
   const prev = useSettingsStore.getState().settings.userMemory || { facts: [] }
@@ -1004,7 +1082,8 @@ export function UserMemoryPanel() {
       </div>
       {tab === 'docs' ? (
         <div className="py-2">
-          <DocEntityRosterPanel />
+          <ReviewQueueSection />
+<DocEntityRosterPanel />
         </div>
       ) : null}
       {tab === 'agenda' ? (

@@ -30,6 +30,7 @@ export {
   buildAssistantMemoryTurnKey,
   ASSISTANT_COLLECTOR_EXTRACTOR_VERSION
 } from '@core/conversation/assistant-memory-idempotency'
+import { enqueueReviewItems } from '@core/conversation/memory-review-queue'
 
 const MIRROR_KEY = 'kawaii-assistant-memory-v1'
 
@@ -286,7 +287,19 @@ export function runAssistantMemoryCollector(
     habits: result.extracted?.habits?.length || 0
   }
 
+  if (result.reviewCandidates && result.reviewCandidates.length) {
+    try {
+      const prevQ = (settings as { memoryReviewQueue?: unknown }).memoryReviewQueue
+      const queue = Array.isArray(prevQ) ? prevQ : []
+      const nextQ = enqueueReviewItems(queue as never, result.reviewCandidates)
+      useSettingsStore.getState().update({ memoryReviewQueue: nextQ } as never)
+    } catch (e) {
+      console.warn('[assistant-memory] review queue update failed', e)
+    }
+  }
+
   if (!result.changed) {
+
     const receiptOk = opts?.turnReceipt
       ? persistAssistantMemoryTurnReceipt(opts.turnReceipt)
       : true
