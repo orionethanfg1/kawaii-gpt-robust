@@ -193,3 +193,149 @@ export function buildThreadTimeGapOneLiner(
   }
   return ''
 }
+
+/** T1 — session / app visibility anchors (host-owned). */
+export type SessionTimeAnchors = {
+  lastAppForegroundAt?: number | null
+  lastSessionOpenAt?: number | null
+}
+
+export type TemporalAwarenessInput = {
+  now?: Date
+  locale?: string
+  timeZone?: string
+  weatherLine?: string | null
+  /** Max age already enforced by caller; if set, include climate line */
+  includeWeather?: boolean
+  thread?: ThreadTimeAnchors | null
+  session?: SessionTimeAnchors | null
+  /**
+   * compact: 2–4 lines always (default for every turn)
+   * full: richer block when user asks time/weather or long silence
+   */
+  mode?: 'compact' | 'full'
+  minSilenceMs?: number
+  characterName?: string
+}
+
+/**
+ * T2 pure — single host block for clock + silence + optional weather.
+ * Does not invent elapsed time; only formats anchors the host provides.
+ */
+export function buildTemporalAwarenessBlock(input?: TemporalAwarenessInput): string {
+  const now = input?.now ?? new Date()
+  const mode = input?.mode || 'compact'
+  const minSilence = input?.minSilenceMs ?? 90_000
+  const locale = input?.locale || 'es-MX'
+  let timeZone = input?.timeZone
+  try {
+    timeZone = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone
+  } catch {
+    timeZone = undefined
+  }
+
+  let weekday = ''
+  let dateStr = ''
+  let timeStr = ''
+  try {
+    weekday = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone }).format(now)
+    dateStr = new Intl.DateTimeFormat(locale, {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone
+    }).format(now)
+    timeStr = new Intl.DateTimeFormat(locale, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+      timeZone
+    }).format(now)
+  } catch {
+    weekday = now.toLocaleDateString('es-MX', { weekday: 'long' })
+    dateStr = now.toLocaleDateString('es-MX')
+    timeStr = now.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
+  }
+
+  const hour = now.getHours()
+  let dayPart = 'noche'
+  if (hour >= 5 && hour < 12) dayPart = 'mañana'
+  else if (hour >= 12 && hour < 19) dayPart = 'tarde'
+  else if (hour >= 19 && hour < 22) dayPart = 'noche temprano'
+
+  const lines: string[] = [
+    '[CONTEXTO_TEMPORAL — reloj del host; no inventes otra hora ni otra zona]'
+  ]
+  lines.push(
+    `Ahora: ${weekday} ${dateStr}, ~${timeStr}` +
+      (timeZone ? ` (${timeZone})` : '') +
+      ` · ${dayPart}.`
+  )
+
+  const thread = input?.thread
+  if (thread) {
+    if (thread.lastAssistantDoneAt > 0 && thread.silenceSinceAssistantMs >= minSilence) {
+      lines.push(
+        'Silencio desde que terminaste de escribir: ' +
+          formatElapsedNatural(thread.silenceSinceAssistantMs) +
+          '.'
+      )
+    }
+    if (thread.lastUserAt > 0 && thread.sinceUserMs >= minSilence) {
+      lines.push(
+        'Último mensaje del usuario: hace ' + formatElapsedNatural(thread.sinceUserMs) + '.'
+      )
+    }
+  }
+
+  const session = input?.session
+  if (session?.lastSessionOpenAt && session.lastSessionOpenAt > 0) {
+    const away = Math.max(0, now.getTime() - session.lastSessionOpenAt)
+    // only meaningful if session open is "this open" and we had prior assistant done much earlier
+    if (
+      thread?.lastAssistantDoneAt &&
+      thread.lastAssistantDoneAt > 0 &&
+      thread.lastAssistantDoneAt < session.lastSessionOpenAt - 60_000
+    ) {
+      const closedGap = Math.max(0, session.lastSessionOpenAt - thread.lastAssistantDoneAt)
+      if (closedGap >= 15 * 60_000) {
+        lines.push(
+          'La app estuvo sin esta conversación activa al menos ' +
+            formatElapsedNatural(closedGap) +
+            ' (estimado al reabrir).'
+        )
+      }
+    }
+  }
+
+  const w = (input?.weatherLine || '').trim()
+  if (w && (input?.includeWeather !== false || mode === 'full')) {
+    lines.push(`Clima (dato host, no inventes °C): ${w.slice(0, 160)}.`)
+  } else if (mode === 'full' && !w) {
+    lines.push('Clima: no hay dato fresco en host; no inventes temperatura ni cielo.')
+  }
+
+  if (mode === 'full') {
+    lines.push(
+      'Úsalo con naturalidad (saludo, cansancio, planes); no repitas la hora en cada mensaje.'
+    )
+  } else {
+    lines.push('No digas la hora en cada mensaje; sí puedes reflejar el tramo del día o un silencio largo.')
+  }
+
+  return lines.join('\n')
+}
+
+/** Weather is usable only if fetched within maxAgeMs (default 3h). */
+export function pickFreshWeatherLine(
+  summary?: string | null,
+  fetchedAt?: number | null,
+  nowMs = Date.now(),
+  maxAgeMs = 3 * 60 * 60 * 1000
+): string | null {
+  const s = String(summary || '').trim()
+  const at = Number(fetchedAt) || 0
+  if (!s || at <= 0) return null
+  if (nowMs - at > maxAgeMs) return null
+  return s.slice(0, 160)
+}

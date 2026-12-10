@@ -6,6 +6,9 @@
 **Baseline de ejecución B0:** `ce4374b7c25f83bf92a49e1d06bed3362ecacee8` (`v0.12.0-beta`), Windows 11 Pro build 26300, Node `v24.19.0`, npm `12.0.2`; árbol de trabajo limpio al iniciar.
 **Fuente de verdad para el objetivo persistente:** este documento. El código y las pruebas actuales mandan sobre cualquier estado aspiracional de otros documentos.
 
+**Actualización de estado (2026-12-09, rev.jq):**
+- T parcial: bloque temporal siempre en turno (compact); silencio desde assistant-done; clima fresco acotado.
+
 **Actualización de estado (2026-12-07, rev.jp):**
 - **M3 cerrado (pure + wire):** `memory-typed-retrieve` es la vía de selección en `buildSelectiveUserMemoryPrompt`; orquestador usa retrieve tipado para `assistant_self`. Sin fallback a primer gusto. Greeting no inyecta likes.
 - Docs: STATUS/ROADMAP alineados; planes 0.10/0.11 y smoke antiguos eliminados; planes companion/estabilización marcados SUPERSEDED.

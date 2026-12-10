@@ -1,3 +1,12 @@
+## 0.12.0-beta rev.jq
+
+- **T conciencia temporal (pure + wire):**
+  - `buildTemporalAwarenessBlock` + `pickFreshWeatherLine` en `local-time-context`.
+  - Cada turno inyecta bloque **compacto** (hora/día + silencio desde assistant-done).
+  - Modo **full** si el usuario pregunta hora/clima/planes; clima solo si fresco (<3h).
+  - `turn-system-layers` ya no omite el reloj en saludos casuales.
+  - Tests `temporal-awareness.test.ts`.
+
 ## 0.12.0-beta rev.jp
 
 - **Fix selective:** `buildUserMemoryPrompt` (texto vacío) vuelve a incluir **Anclas** pinned; el retrieve tipado no duplica identidad ni omite pins.

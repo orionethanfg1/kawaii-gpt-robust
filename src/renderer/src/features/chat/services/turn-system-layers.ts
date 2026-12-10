@@ -12,6 +12,8 @@ export type TurnSystemLayersInput = {
   hasMediaJob: boolean
   imageContextForText?: string
   decisionPacket: DecisionPacket | null
+  /** Conversation id for silence anchors (assistant-done). */
+  conversationId?: string | null
   /** Injected for testability */
   buildAppAgentSystemBlock: () => Promise<string>
 }
@@ -22,45 +24,81 @@ function appendBlock(base: string, block: string): string {
   return base ? `${base}\n\n${b}` : b
 }
 
-/** S6 — only inject time/weather when the turn can use it (not every casual message). */
-async function buildTimeLayer(userText: string): Promise<string> {
+/** T — always inject compact temporal awareness; full/weather when relevant. */
+async function buildTimeLayer(userText: string, convId?: string | null): Promise<string> {
   const t = (userText || '').toLowerCase()
-  const wantsTime =
-    /\b(hora|qu[eé] hora|hoy|ma[nñ]ana|tarde|noche|clima|tiempo|llueve|fr[ií]o|calor|plan|agenda|quedamos|cita)\b/i.test(
+  const wantsFull =
+    /\b(hora|qu[eé] hora|hoy|ma[nñ]ana|tarde|noche|clima|tiempo|llueve|fr[ií]o|calor|plan|agenda|quedamos|cita|outfit|ropa)\b/i.test(
       t
     ) || /^\[APP\]/i.test(t)
-  if (!wantsTime) return ''
   try {
-    const { buildLocalTimeContextBlock } = await import('@core/conversation/local-time-context')
+    const {
+      buildTemporalAwarenessBlock,
+      pickFreshWeatherLine,
+      resolveThreadTimeAnchors
+    } = await import('@core/conversation/local-time-context')
     const st = useSettingsStore.getState().settings as {
       weatherEnabled?: boolean
       weatherSummary?: string
       weatherFetchedAt?: number
       character?: { name?: string }
     }
-    let weatherLine: string | null = null
-    if (st.weatherEnabled && /\b(clima|tiempo|llueve|fr[ií]o|calor|outfit|ropa)\b/i.test(t)) {
+    if (st.weatherEnabled && (wantsFull || /\b(clima|tiempo|llueve|fr[ií]o|calor|outfit)\b/i.test(t))) {
       try {
         const { ensureWeatherFresh } = await import('./ensureWeatherFresh')
         await ensureWeatherFresh()
       } catch {
-        /* */
-      }
-      const st2 = useSettingsStore.getState().settings as {
-        weatherSummary?: string
-        weatherFetchedAt?: number
-      }
-      if (
-        st2.weatherSummary &&
-        st2.weatherFetchedAt &&
-        Date.now() - st2.weatherFetchedAt < 3 * 60 * 60 * 1000
-      ) {
-        weatherLine = st2.weatherSummary
+        /* optional */
       }
     }
-    return buildLocalTimeContextBlock({
+    const st2 = useSettingsStore.getState().settings as {
+      weatherSummary?: string
+      weatherFetchedAt?: number
+      weatherEnabled?: boolean
+    }
+    const weatherLine =
+      st2.weatherEnabled !== false
+        ? pickFreshWeatherLine(st2.weatherSummary, st2.weatherFetchedAt)
+        : null
+
+    let thread = null as ReturnType<typeof resolveThreadTimeAnchors> | null
+    try {
+      const { getAssistantStreamDoneAt } = await import('./turn-initiative-hooks')
+      const doneAt = convId ? getAssistantStreamDoneAt(String(convId)) : 0
+      // last user from active conversation timestamps if available
+      let lastUserAt = 0
+      try {
+        const { useChatStore } = await import('@shared/lib/stores/chatStore')
+        const active = useChatStore.getState().conversations?.find(
+          (c: { id?: string }) => c.id === convId
+        ) || useChatStore.getState().conversations?.find(
+          (c: { id?: string }) => c.id === useChatStore.getState().activeId
+        )
+        const msgs = (active as { messages?: Array<{ role?: string; createdAt?: number; ts?: number }> })
+          ?.messages || []
+        for (let i = msgs.length - 1; i >= 0; i--) {
+          if (msgs[i]?.role === 'user') {
+            lastUserAt = Number(msgs[i].createdAt || msgs[i].ts) || 0
+            break
+          }
+        }
+      } catch {
+        /* store shape optional */
+      }
+      thread = resolveThreadTimeAnchors({
+        lastAssistantDoneAt: doneAt,
+        lastUserAt
+      })
+    } catch {
+      thread = null
+    }
+
+    return buildTemporalAwarenessBlock({
       characterName: st.character?.name,
-      weatherLine
+      weatherLine,
+      includeWeather: Boolean(weatherLine) || wantsFull,
+      thread,
+      mode: wantsFull ? 'full' : 'compact'
     })
   } catch {
     return ''
@@ -172,7 +210,7 @@ async function buildLibraryLayer(decisionPacket: DecisionPacket | null): Promise
  */
 export async function buildTurnSystemLayers(input: TurnSystemLayersInput): Promise<string> {
   // S6: time/weather only when relevant; harness/library already gated by DecisionPacket
-  let extra = await buildTimeLayer(input.trimmed)
+  let extra = await buildTimeLayer(input.trimmed, input.conversationId)
   extra = await buildHarnessLayer(input, extra)
   if (input.imageContextForText) {
     extra = appendBlock(extra, input.imageContextForText)

@@ -399,6 +399,7 @@ export async function runChatOrchestrationTurn(ctx: ChatOrchestrationTurnCtx): P
           hasMediaJob,
           imageContextForText,
           decisionPacket,
+          conversationId: convState?.id ?? null,
           buildAppAgentSystemBlock
         })
       } catch {
