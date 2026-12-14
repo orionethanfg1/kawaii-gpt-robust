@@ -17,6 +17,12 @@
 | M3 retrieval tipado + cableado orquestador | **Cerrado** (rev.jo pure, **rev.js** wire) |
 | M4 goals durables + iniciativa por objetivo | **Abierto** |
 
+## Continuar escribiendo (C)
+
+| Gate | Estado |
+|------|--------|
+| C0–C6 estabilidad continue/stitch | **Abierto** (plan en roadmap) |
+
 ## Otros
 
 | Track | Estado |

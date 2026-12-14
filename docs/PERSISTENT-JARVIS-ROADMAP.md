@@ -467,3 +467,30 @@ Patrones usados para diseñar el plan; no se propone añadir estas bibliotecas c
 - [OpenAI image generation guide](https://developers.openai.com/api/docs/guides/image-generation) y [xAI Imagine](https://docs.x.ai/developers/model-capabilities/imagine) sirven de referencia comparativa para flujos conversacionales/edición, pero no demuestran que un sistema local deba observar el equipo ni que una API externa garantice identidad.
 
 Estas fuentes describen patrones y capacidades; los gates de este documento deben validarse contra el runtime real de Kawaii.
+
+## C — Continuar escribiendo (estabilidad)
+
+**Problema observado (rev.js y anteriores):** la respuesta se parte en burbujas que **repiten** párrafos, arrancan a mitad de frase («de fuerzas cuando…») o el auto-continue dispara cuando el mensaje ya era usable. En el pasado el stitch en una sola burbuja era más coherente; el cambio a «burbuja separada sin `streamPrefix`» + auto-continue laxo reintrodujo fallos.
+
+**Módulos ya existentes (no reescribir monolitos):**
+- `src/core/chat/stitch-continuation.ts` — `looksIncompleteAssistantText`, `shouldOfferContinueWriting`, `stitchContinuation`, `continuationTail`
+- `useChat.continueWriting` — burbuja nueva + instrucción `[APP] Continúa…`
+- Auto-continue post-turno en `useChat` (usa solo `looksIncomplete`, **no** `shouldOfferContinueWriting`)
+- UI botón en `MessageBubble`
+- Separación doc: `cancelPendingDocAutoContinue('write-continue')`
+
+### Slices
+
+| ID | Qué | Criterio de hecho |
+|----|-----|-------------------|
+| **C0** | Corpus de regresión (casos: corte real length; frase corta completa; eco de párrafo; continuación mid-word; español MX con «…» estilístico) | Tests pure en `stitch-continuation` + gate |
+| **C1** | **Una política** `decideContinueWriting({ text, finishReason, meta })` → `none` \| `offer` \| `auto` | useChat + MessageBubble + orchestrator consumen la misma función |
+| **C2** | **Modo stitch preferido:** al continuar, generar con cola de contexto pero **fusionar** el fragmento en el mensaje original vía `stitchContinuation` (o streamPrefix=prior) y **no** dejar una segunda burbuja con eco; si se mantiene burbuja separada, el modelo solo puede emitir **texto nuevo** y el host aplica strip de eco antes de pintar | 0 ecos de párrafos completos en suite C0 |
+| **C3** | Auto-continue **solo** si política = `auto` (limited/finishReason length + `shouldOfferContinueWriting` + una vez). Prohibido auto por solo «termina en letra» en mensajes cortos | No auto en respuestas &lt;120 chars “completas de conversación” |
+| **C4** | Prompt de continue: ancla última línea + cola; prohibir repetir cualquier párrafo del prior; post-proceso `stitchContinuation` obligatorio | Tests de strip |
+| **C5** | Aislar de «continuar lectura»: write-continue nunca arma doc auto; doc never usa continueWriting | Tests B1 ya existentes + 1 caso cruzado |
+| **C6** | Smoke manual: cortar con max tokens bajos → un solo hilo legible; botón desaparece al resolver | Checklist en STATUS |
+
+**Orden de implementación:** C1 → C3 → C2/C4 → C0 ampliado → C5/C6.  
+**No ampliar** recolección ni iniciativa en este carril.
+

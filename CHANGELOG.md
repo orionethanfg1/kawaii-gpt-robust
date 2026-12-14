@@ -1,3 +1,7 @@
+## docs
+
+- Plan **C** continuar escribiendo documentado (roadmap + CONTINUE-WRITING-STABILITY-PLAN).
+
 ## 0.12.0-beta rev.js
 
 - **T3 sesión / app ausente (durable):**
