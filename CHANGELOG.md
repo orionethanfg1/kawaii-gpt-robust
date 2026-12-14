@@ -1,3 +1,12 @@
+## 0.12.0-beta rev.js
+
+- **T3 sesión / app ausente (durable):**
+  - `session-presence` puro: foreground, background, session open, gaps.
+  - Settings: `lastAppForegroundAt`, `lastAppBackgroundAt`, `lastSessionOpenAt`.
+  - `useAppBoot`: marca apertura de sesión y visibilitychange.
+  - `buildTemporalAwarenessBlock` + `turn-system-layers` inyectan pausa de app ≥15 min.
+  - Tests `session-presence.test.ts`.
+
 ## 0.12.0-beta rev.jr
 
 - **M2 corpus + cola de revisión:**

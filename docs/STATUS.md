@@ -3,7 +3,7 @@
 | Campo | Valor |
 |-------|--------|
 | Versión | **0.12.0-beta** |
-| Revisión | **rev.jr** |
+| Revisión | **rev.js** |
 | Fuente de verdad del objetivo persistente | `docs/PERSISTENT-JARVIS-ROADMAP.md` |
 | Fecha de esta nota | 2026-12-07 |
 
@@ -14,7 +14,7 @@
 | M0 snapshot export/import + confirm | **Cerrado** |
 | M1 pure (write-gate, forgotten, harness reinicio) | **Cerrado** (E2E Electron real **abierto**) |
 | M2 pure + corpus + review queue/UI | **Cerrado** (ampliar corpus sigue siendo mejora continua) |
-| M3 retrieval tipado + cableado orquestador | **Cerrado** (rev.jo pure, **rev.jr** wire) |
+| M3 retrieval tipado + cableado orquestador | **Cerrado** (rev.jo pure, **rev.js** wire) |
 | M4 goals durables + iniciativa por objetivo | **Abierto** |
 
 ## Otros
@@ -23,7 +23,7 @@
 |-------|--------|
 | D0–D3 documento/elenco | Cerrado |
 | B1.1+ fakes/E2E regresión | Abierto (fallos baseline conversation conocidos) |
-| T conciencia temporal/clima | **Parcial (rev.jq compact+wire)** |
+| T conciencia temporal/clima | **Cerrado parcial→T3 (rev.js session durable)** |
 | A actividades (ajedrez/aventura/resumen) | Planificado (no implementado) |
 
 ## Documentación canónica

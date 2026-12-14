@@ -474,15 +474,81 @@ export function useAppBoot(): {
     window.addEventListener('beforeunload', flush)
     window.addEventListener('pagehide', flush)
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') flush()
+      if (document.visibilityState === 'hidden') {
+        flush()
+        void import('@core/conversation/session-presence').then(({ recordAppBackground }) => {
+          void import('@shared/lib/stores/settingsStore').then(({ useSettingsStore }) => {
+            try {
+              const s = useSettingsStore.getState().settings as {
+                lastAppForegroundAt?: number
+                lastAppBackgroundAt?: number
+                lastSessionOpenAt?: number
+              }
+              const next = recordAppBackground(s)
+              useSettingsStore.getState().update({
+                lastAppBackgroundAt: next.lastAppBackgroundAt,
+                lastAppForegroundAt: next.lastAppForegroundAt,
+                lastSessionOpenAt: next.lastSessionOpenAt
+              })
+            } catch {
+              /* optional */
+            }
+          })
+        }).catch(() => {})
+      } else if (document.visibilityState === 'visible') {
+        void import('@core/conversation/session-presence').then(({ recordAppForeground }) => {
+          void import('@shared/lib/stores/settingsStore').then(({ useSettingsStore }) => {
+            try {
+              const s = useSettingsStore.getState().settings as {
+                lastAppForegroundAt?: number
+                lastAppBackgroundAt?: number
+                lastSessionOpenAt?: number
+              }
+              const next = recordAppForeground(s)
+              useSettingsStore.getState().update({
+                lastAppBackgroundAt: next.lastAppBackgroundAt,
+                lastAppForegroundAt: next.lastAppForegroundAt,
+                lastSessionOpenAt: next.lastSessionOpenAt
+              })
+            } catch {
+              /* optional */
+            }
+          })
+        }).catch(() => {})
+      }
     })
-    const tick = window.setInterval(flush, 45_000)
+        const tick = window.setInterval(flush, 45_000)
     return () => {
       window.removeEventListener('beforeunload', flush)
       window.removeEventListener('pagehide', flush)
       window.clearInterval(tick)
     }
   }, [])
+
+
+  // T3: mark session open once when renderer becomes ready
+  useEffect(() => {
+    if (!ready) return
+    void import('@core/conversation/session-presence').then(({ recordSessionOpen }) => {
+      void import('@shared/lib/stores/settingsStore').then(({ useSettingsStore }) => {
+        try {
+          const s = useSettingsStore.getState().settings as {
+            lastAppForegroundAt?: number
+            lastAppBackgroundAt?: number
+            lastSessionOpenAt?: number
+          }
+          const next = recordSessionOpen(s)
+          useSettingsStore.getState().update({
+            lastAppBackgroundAt: next.lastAppBackgroundAt,
+            lastAppForegroundAt: next.lastAppForegroundAt,
+            lastSessionOpenAt: next.lastSessionOpenAt
+          })
+        } catch {
+          /* optional */
+        }
+      })
+    }).catch(() => {})
+  }, [ready])
 
   return { ready, progress, steps }
 }

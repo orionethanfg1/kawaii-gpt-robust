@@ -113,6 +113,12 @@ export const SettingsSchema = z.object({
   weatherTempC: z.number().optional(),
   weatherCondition: z.string().default(''),
   weatherFetchedAt: z.number().int().min(0).default(0),
+  /** T3 — last time UI was visible/focused (ms) */
+  lastAppForegroundAt: z.number().int().min(0).default(0),
+  /** T3 — last time UI was hidden/background (ms) */
+  lastAppBackgroundAt: z.number().int().min(0).default(0),
+  /** T3 — process/session open (ms) */
+  lastSessionOpenAt: z.number().int().min(0).default(0),
   /** auto = detect Ollama or LM Studio / llama.cpp; transparent to user */
   localRuntimePreference: z.enum(['auto', 'ollama', 'openai-compatible']).default('auto'),
   /** Optional explicit OpenAI-compatible base (e.g. http://127.0.0.1:1234/v1) */

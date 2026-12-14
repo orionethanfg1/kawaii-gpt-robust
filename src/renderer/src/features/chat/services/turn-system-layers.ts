@@ -42,6 +42,9 @@ async function buildTimeLayer(userText: string, convId?: string | null): Promise
       weatherSummary?: string
       weatherFetchedAt?: number
       character?: { name?: string }
+      lastAppForegroundAt?: number
+      lastAppBackgroundAt?: number
+      lastSessionOpenAt?: number
     }
     if (st.weatherEnabled && (wantsFull || /\b(clima|tiempo|llueve|fr[ií]o|calor|outfit)\b/i.test(t))) {
       try {
@@ -93,11 +96,22 @@ async function buildTimeLayer(userText: string, convId?: string | null): Promise
       thread = null
     }
 
+    const st3 = useSettingsStore.getState().settings as {
+      lastAppForegroundAt?: number
+      lastAppBackgroundAt?: number
+      lastSessionOpenAt?: number
+      character?: { name?: string }
+    }
     return buildTemporalAwarenessBlock({
-      characterName: st.character?.name,
+      characterName: st.character?.name || st3.character?.name,
       weatherLine,
       includeWeather: Boolean(weatherLine) || wantsFull,
       thread,
+      session: {
+        lastAppForegroundAt: st3.lastAppForegroundAt || st.lastAppForegroundAt,
+        lastAppBackgroundAt: st3.lastAppBackgroundAt,
+        lastSessionOpenAt: st3.lastSessionOpenAt || st.lastSessionOpenAt
+      },
       mode: wantsFull ? 'full' : 'compact'
     })
   } catch {

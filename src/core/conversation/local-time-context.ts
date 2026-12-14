@@ -197,6 +197,7 @@ export function buildThreadTimeGapOneLiner(
 /** T1 — session / app visibility anchors (host-owned). */
 export type SessionTimeAnchors = {
   lastAppForegroundAt?: number | null
+  lastAppBackgroundAt?: number | null
   lastSessionOpenAt?: number | null
 }
 
@@ -289,22 +290,27 @@ export function buildTemporalAwarenessBlock(input?: TemporalAwarenessInput): str
   }
 
   const session = input?.session
-  if (session?.lastSessionOpenAt && session.lastSessionOpenAt > 0) {
-    const away = Math.max(0, now.getTime() - session.lastSessionOpenAt)
-    // only meaningful if session open is "this open" and we had prior assistant done much earlier
+  if (session) {
+    const openAt = Math.max(0, Number(session.lastSessionOpenAt) || 0)
+    const bgAt = Math.max(0, Number((session as { lastAppBackgroundAt?: number }).lastAppBackgroundAt) || 0)
+    const fgAt = Math.max(0, Number(session.lastAppForegroundAt) || 0)
+    // Gap: background→foreground, or assistant-done → session open
+    let appAway = 0
+    if (bgAt > 0 && fgAt > bgAt) appAway = fgAt - bgAt
     if (
       thread?.lastAssistantDoneAt &&
       thread.lastAssistantDoneAt > 0 &&
-      thread.lastAssistantDoneAt < session.lastSessionOpenAt - 60_000
+      openAt > 0 &&
+      thread.lastAssistantDoneAt < openAt - 60_000
     ) {
-      const closedGap = Math.max(0, session.lastSessionOpenAt - thread.lastAssistantDoneAt)
-      if (closedGap >= 15 * 60_000) {
-        lines.push(
-          'La app estuvo sin esta conversación activa al menos ' +
-            formatElapsedNatural(closedGap) +
-            ' (estimado al reabrir).'
-        )
-      }
+      appAway = Math.max(appAway, openAt - thread.lastAssistantDoneAt)
+    }
+    if (appAway >= 15 * 60_000) {
+      lines.push(
+        'La app o esta conversación estuvieron en pausa unos ' +
+          formatElapsedNatural(appAway) +
+          ' (dato del host; no inventes otra espera).'
+      )
     }
   }
 

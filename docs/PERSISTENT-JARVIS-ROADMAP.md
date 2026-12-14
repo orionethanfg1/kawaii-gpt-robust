@@ -6,6 +6,9 @@
 **Baseline de ejecución B0:** `ce4374b7c25f83bf92a49e1d06bed3362ecacee8` (`v0.12.0-beta`), Windows 11 Pro build 26300, Node `v24.19.0`, npm `12.0.2`; árbol de trabajo limpio al iniciar.
 **Fuente de verdad para el objetivo persistente:** este documento. El código y las pruebas actuales mandan sobre cualquier estado aspiracional de otros documentos.
 
+**Actualización de estado (2026-12-14, rev.js):**
+- T3: anclas de sesión/app (foreground/background/open) durables + inyección temporal.
+
 **Actualización de estado (2026-12-10, rev.jr):**
 - M2 corpus ES + cola `memoryReviewQueue` + UI aceptar/descartar en panel de memoria.
 
