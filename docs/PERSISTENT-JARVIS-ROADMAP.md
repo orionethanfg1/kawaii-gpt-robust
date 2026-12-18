@@ -7,6 +7,9 @@
 **Fuente de verdad para el objetivo persistente:** este documento. El código y las pruebas actuales mandan sobre cualquier estado aspiracional de otros documentos.
 
 **Actualización de estado (2026-12-14, rev.js):**
+**Actualización de estado (2026-12-17, rev.jv):**
+- C1: decideContinueWriting pure policy wired (none/offer/auto). Auto-continue only on length + incomplete.
+
 - T3: anclas de sesión/app (foreground/background/open) durables + inyección temporal.
 
 **Actualización de estado (2026-12-10, rev.jr):**

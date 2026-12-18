@@ -41,8 +41,8 @@ import { finalizeCompletedAssistantReply } from './postReplyFinalize'
 import { stripHarnessMarkup } from '@core/agent'
 import { mergeStreamToken, stripWhileStreaming } from './chatPostProcess'
 import {
-  looksIncompleteAssistantText,
-  shouldOfferContinueWriting,
+  decideContinueWriting,
+  
   extractContinueFragment,
   buildContinuedContent
 } from '@core/chat/stitch-continuation'
@@ -1577,14 +1577,16 @@ export async function runChatOrchestrationTurn(ctx: ChatOrchestrationTurnCtx): P
               // UI «Continuar escribiendo» solo con corte real (no comas suaves en burbujas cortas).
               let limitedNow = false
               try {
-                limitedNow = shouldOfferContinueWriting(bodyNow, {
-                  finishReason: meta.finishReason
+                const decision = decideContinueWriting(bodyNow, {
+                  finishReason: meta.finishReason,
+                  limited: meta.limited === true || meta.finishReason === 'length',
+                  alreadyAutoContinued: prevMeta.autoContinuedOnce === true
                 })
+                // limited meta flag drives the button; policy none clears soft false-positives
+                limitedNow = decision !== 'none'
               } catch {
-                limitedNow =
-                  bodyNow.length > 120 &&
-                  (looksIncompleteAssistantText(bodyNow) ||
-                    /(?:\.{2,}|…)\s*$/u.test(bodyNow))
+                // C3: no soft ellipsis-only fallback for UI limited flag
+                limitedNow = String(meta.finishReason || '').toLowerCase() === 'length'
               }
               updateMessage(convId!, assistantId, {
                 isStreaming: false,

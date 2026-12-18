@@ -1,3 +1,15 @@
+## 0.12.0-beta rev.jx
+
+- **Fix stitchContinuation:** tras dedupe de solape, no pegar palabras (`frase` + `y más`); solo une sin espacio en cortes mid-word reales (`un`+`iverso`).
+
+## 0.12.0-beta rev.jw
+
+- **C1 + C3 continuar escribiendo:**
+  - `decideContinueWriting` única política (`none` | `offer` | `auto`); `limited` cuenta como corte de proveedor.
+  - Auto-continue en `useChat` **solo** si `decision === 'auto'` (sin fallback laxo).
+  - Botón en `MessageBubble` usa la misma política (no `looksIncomplete` suelto).
+  - Tests de gate ampliados.
+
 ## docs
 
 - Plan **C** continuar escribiendo documentado (roadmap + CONTINUE-WRITING-STABILITY-PLAN).
@@ -1648,3 +1660,13 @@ Futuro (ingresos): respaldos en nube / disco externo — fuera de alcance ahora.
   - `verifyMemorySnapshot`: valida schema y hash de integridad para reimport seguro.
   - Tests cubren no-mutación, detección y rechazo por mismatch.
   - M0 parcial; sin importador completo ni data real tocada.
+
+## 0.12.0-beta rev.jv
+
+### Plan C — C1 pure policy
+- `decideContinueWriting` pure: returns 'none' | 'offer' | 'auto'.
+- Wired in useChat (auto-continue only on 'auto') and orchestrator (limited = decision !== 'none').
+- Builds on existing shouldOfferContinueWriting + looksIncomplete.
+- Tests added for C1 policy.
+- No expansion of memory collection or initiative.
+

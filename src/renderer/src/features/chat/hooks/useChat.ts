@@ -677,31 +677,28 @@ export function useChat() {
         deleteMessage,
         setRollingSummary
       })
-      // P0: one silent auto-continue if length/cutoff OR text still looks mid-clause
+      // C1+C3: one silent auto-continue only when decideContinueWriting === 'auto'
       try {
         inFlightRef.current = false
         const done = getActive()?.messages.find((m) => m.id === assistantId)
         const meta = (done?.meta || {}) as Record<string, unknown>
         const body = String(done?.content || '').trim()
-        let incomplete = meta.limited === true
-        if (!incomplete && body.length > 80) {
-          try {
-            const { looksIncompleteAssistantText } = await import(
-              '@core/chat/stitch-continuation'
-            )
-            incomplete = looksIncompleteAssistantText(body)
-          } catch {
-            incomplete =
-              /(?:\.{2,}|…)\s*$/u.test(body) ||
-              ((body.slice(-400).match(/"/g) || []).length % 2 === 1)
-          }
+        let decision: 'none' | 'offer' | 'auto' = 'none'
+        try {
+          const { decideContinueWriting } = await import('@core/chat/stitch-continuation')
+          decision = decideContinueWriting(body, {
+            finishReason: (meta.finishReason as string | undefined) || undefined,
+            limited: meta.limited === true,
+            alreadyAutoContinued: meta.autoContinuedOnce === true
+          })
+        } catch {
+          // C3: no lax fallback — if policy module fails, do not auto-continue
+          decision = 'none'
         }
         if (
           done &&
           done.role === 'assistant' &&
-          incomplete &&
-          meta.autoContinuedOnce !== true &&
-          body.length > 80
+          decision === 'auto'
         ) {
           updateMessage(convId!, assistantId, {
             meta: { ...meta, autoContinuedOnce: true, limited: true }

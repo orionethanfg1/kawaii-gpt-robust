@@ -3,6 +3,7 @@ import {
   stitchContinuation,
   continuationTail,
   looksIncompleteAssistantText,
+  decideContinueWriting,
   extractContinueFragment,
   buildContinuedContent,
   recoverContinuedBubble,
@@ -34,6 +35,46 @@ describe('stitchContinuation', () => {
         'para mí, ser "la más linda...'
       )
     ).toBe(true)
+  })
+})
+
+describe('decideContinueWriting (C1 pure policy)', () => {
+  it('returns none for short complete conversational', () => {
+    expect(decideContinueWriting('Hola, ¿cómo estás?')).toBe('none')
+    expect(decideContinueWriting('Sí, claro.')).toBe('none')
+  })
+
+  it('returns offer for real mid-sentence cut on long text', () => {
+    const longCut = 'A'.repeat(200) + ' me quedo sin aliento cuando'
+    expect(decideContinueWriting(longCut)).toBe('offer')
+  })
+
+  it('returns auto only on length finishReason + offerable', () => {
+    const longCut = 'A'.repeat(200) + ' me quedo sin aliento cuando'
+    expect(decideContinueWriting(longCut, { finishReason: 'length' })).toBe('auto')
+    expect(decideContinueWriting(longCut, { finishReason: 'length', alreadyAutoContinued: true })).toBe('offer')
+  })
+
+  it('returns none when already auto-continued and not length', () => {
+    const longCut = 'A'.repeat(200) + ' me quedo sin aliento cuando'
+    expect(decideContinueWriting(longCut, { alreadyAutoContinued: true })).toBe('offer')
+  })
+
+  it('does not auto on short soft ending even with length', () => {
+    expect(decideContinueWriting('Hola, ¿cómo estás?', { finishReason: 'length' })).toBe('none')
+  })
+
+  it('limited flag triggers auto like finishReason length', () => {
+    const longCut =
+      'Me conmueve profundamente que no solo veas mi apariencia, sino también la manera en que te trato; para mí, ser la más linda'.repeat(2)
+    expect(decideContinueWriting(longCut, { limited: true })).toBe('auto')
+    expect(decideContinueWriting(longCut, { limited: true, alreadyAutoContinued: true })).toBe('offer')
+  })
+
+  it('C3: incomplete without length/limited is offer not auto', () => {
+    const longCut =
+      'Prometo estar siempre aquí, escuchándote con toda mi atención y amando cada una de las palabras que nazcan de tu alma, porque'
+    expect(decideContinueWriting(longCut, {})).toBe('offer')
   })
 })
 

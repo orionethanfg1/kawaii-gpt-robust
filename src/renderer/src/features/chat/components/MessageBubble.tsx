@@ -19,7 +19,7 @@ import { isDataImageUrl, pathFromVisualRef, wardrobeMediaUrl } from '@core/image
 import { approveImageToWardrobe, setChatPrimaryFromWardrobe } from '@core/image/wardrobe-approve'
 import { clearPendingCharacterPhotoOffer } from '@core/image/character-photo-offer'
 import { resolveAvatarObjectPosition } from '@core/character/avatar-focus'
-import { looksIncompleteAssistantText } from '@core/chat/stitch-continuation'
+import { decideContinueWriting } from '@core/chat/stitch-continuation'
 
 function clearWardrobeOfferForActiveConv() {
   try {
@@ -1554,8 +1554,13 @@ function MessageBubbleInner({ message, onResend, onDelete, onContinueWriting }: 
             !message.isStreaming &&
             onContinueWriting &&
             !message.meta?.continueResolved &&
-            (Boolean(message.meta?.limited) ||
-              looksIncompleteAssistantText(String(message.content || ''))) && (
+            decideContinueWriting(String(message.content || ''), {
+              finishReason: (message.meta as { finishReason?: string } | undefined)?.finishReason,
+              limited: Boolean((message.meta as { limited?: boolean } | undefined)?.limited),
+              alreadyAutoContinued: Boolean(
+                (message.meta as { autoContinuedOnce?: boolean } | undefined)?.autoContinuedOnce
+              )
+            }) !== 'none' && (
             <button
               type="button"
               className="text-[10px] text-kawaii-pink-deep hover:underline font-medium"

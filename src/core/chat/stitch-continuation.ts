@@ -91,6 +91,42 @@ export function shouldOfferContinueWriting(
   return t.length >= 280
 }
 
+/**
+ * C1 — Single pure policy for continue-writing.
+ * Returns 'none' | 'offer' | 'auto'.
+ * Consumers (useChat auto, MessageBubble button, orchestrator) must use this
+ * instead of ad-hoc looksIncomplete / shouldOffer combinations.
+ *
+ * auto: only when provider length cut + incomplete + meets offer criteria (once).
+ * offer: real cut worth a manual button.
+ * none: complete enough or short conversational.
+ */
+export type ContinueDecision = 'none' | 'offer' | 'auto'
+
+export function decideContinueWriting(
+  text: string,
+  opts?: {
+    finishReason?: string | null
+    minChars?: number
+    alreadyAutoContinued?: boolean
+    /** Host marked the stream as truncated (same weight as finishReason=length). */
+    limited?: boolean
+  }
+): ContinueDecision {
+  const t = String(text || '').trim()
+  if (!t) return 'none'
+  const providerLength =
+    String(opts?.finishReason || '').toLowerCase() === 'length' || opts?.limited === true
+  const offerable = shouldOfferContinueWriting(t, {
+    finishReason: providerLength ? 'length' : opts?.finishReason,
+    minChars: opts?.minChars
+  })
+  if (!offerable) return 'none'
+  // C3: auto only on hard provider/host truncation, once
+  if (providerLength && !opts?.alreadyAutoContinued) return 'auto'
+  return 'offer'
+}
+
 /** Longest overlap of suffix(prev) with prefix(next), chars */
 function overlapLen(a: string, b: string, max = 800): number {
   const n = Math.min(max, a.length, b.length)
@@ -161,8 +197,9 @@ export function stitchContinuation(prior: string, fragment: string): string {
     f = f.slice(ov)
   }
 
-  f = f.trim()
-  if (!f) return p
+  // Keep leading space if present so join does not glue words; trim only trailing.
+  f = f.replace(/\s+$/, '')
+  if (!f.trim()) return p
 
   let pTrimEnd = p.replace(/\s+$/, '')
   // Trailing cut markers often left when the stream died mid-clause
@@ -170,10 +207,21 @@ export function stitchContinuation(prior: string, fragment: string): string {
 
   const endsWithPartial =
     /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]$/.test(pTrimEnd) && !/[.!?…»"')\]]$/.test(pTrimEnd)
-  let fragStartsLower = /^[a-záéíóúüñ]/.test(f)
+  const fTrimStart = f.replace(/^\s+/, '')
+  let fragStartsLower = /^[a-záéíóúüñ]/.test(fTrimStart)
 
+  // Mid-word glue ("un"+"iverso") vs new word after overlap ("frase"+"y más")
   if (endsWithPartial && fragStartsLower) {
-    return pTrimEnd + f
+    const lastTok = (pTrimEnd.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+$/u) || [''])[0]
+    const firstTok = (fTrimStart.match(/^[a-záéíóúüñ]+/u) || [''])[0]
+    const midWord =
+      lastTok.length > 0 &&
+      lastTok.length <= 8 &&
+      firstTok.length >= 3 &&
+      !/^(el|la|los|las|un|una|de|del|en|con|por|para|que|se|me|te|y|o|e|a|al)$/i.test(
+        firstTok
+      )
+    return midWord ? pTrimEnd + fTrimStart : pTrimEnd + ' ' + fTrimStart
   }
 
   // After a closed sentence, start continuation with capital if model sent lowercase
