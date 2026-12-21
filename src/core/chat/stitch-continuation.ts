@@ -280,9 +280,33 @@ export function stripPriorHead(prior: string, text: string): string {
   if (!p || !t) return t
   const head = p.slice(0, Math.min(48, p.length))
   if (t.startsWith(head)) {
-    t = t.slice(p.length).replace(/^\s+/, '')
+    // Prefer exact prior length when the model echoed the full prior
+    if (t.length >= p.length && t.slice(0, p.length) === p) {
+      t = t.slice(p.length).replace(/^\s+/, '')
+    } else {
+      t = t.slice(p.length).replace(/^\s+/, '')
+    }
   }
-  return t
+  // C4: drop repeated paragraph heads even when not at index 0 after soft echo
+  try {
+    t = stripRepeatedParagraphHead(p, t)
+  } catch {
+    /* pure helper always present */
+  }
+  // Soft echo: first 80 chars of prior appear near the start of fragment
+  if (p.length >= 40) {
+    const soft = p.slice(0, Math.min(80, p.length))
+    const at = t.indexOf(soft)
+    if (at >= 0 && at < 40) {
+      t = t.slice(at + soft.length).replace(/^\s+/, '')
+      // if model continued past soft head with rest of prior, try full stitch strip
+      if (t.startsWith(p.slice(soft.length, soft.length + 20))) {
+        const maybe = stripRepeatedParagraphHead(p, soft + t)
+        if (maybe.length < t.length) t = maybe
+      }
+    }
+  }
+  return t.trim()
 }
 
 /**

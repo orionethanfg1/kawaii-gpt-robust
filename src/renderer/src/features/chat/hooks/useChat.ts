@@ -817,27 +817,28 @@ export function useChat() {
       }
       const tail = continuationTailFn(priorFull, 900)
       const lastLine = priorFull.split(/\n/).filter(Boolean).slice(-1)[0] || priorFull.slice(-160)
-      // Burbuja SEPARADA: más coherente que coser en el mismo mensaje
+      // C2+C4: mismo mensaje + streamPrefix; prompt pide SOLO texto nuevo; host fusiona
       const instruction =
         '[APP] Continúa la respuesta del asistente que se cortó.\n' +
-        'Escribe el siguiente tramo en la misma voz, tono y persona.\n' +
-        'No repitas párrafos ya escritos. No resumas todo el chat.\n' +
+        'Escribe SOLO el siguiente tramo nuevo en la misma voz, tono y persona.\n' +
+        'No repitas ninguna frase ni párrafo ya escrito. No resumas el chat.\n' +
         'Si la última frase quedó a medias, termínala y sigue 2–6 frases más.\n' +
         'Español de México. No digas que eres una continuación ni cites estas instrucciones.\n\n' +
         '--- Última línea ---\n' +
         lastLine +
-        '\n\n--- Final ya escrito (solo contexto) ---\n' +
+        '\n\n--- Final ya escrito (solo contexto, no lo copies) ---\n' +
         tail
 
       const convId = conv.id
-      // Marca el mensaje cortado como ya “continuado” para ocultar el botón ahí
       updateMessage(convId, assistantMsgId, {
-        isStreaming: false,
+        isStreaming: true,
         meta: {
           ...((prev.meta as object) || {}),
-          limited: false,
-          continueResolved: true,
-          continuing: false
+          limited: true,
+          continueResolved: false,
+          continuing: true,
+          kind: 'app-continue',
+          continueOf: assistantMsgId
         }
       })
 
@@ -852,17 +853,6 @@ export function useChat() {
         }
       })
 
-      const newAssistantId = addMessage(convId, {
-        role: 'assistant',
-        content: '',
-        isStreaming: true,
-        meta: {
-          kind: 'app-continue',
-          continueOf: assistantMsgId,
-          model: (prev.meta as { model?: string } | undefined)?.model
-        }
-      })
-
       armLoading()
       try {
         const stickyModel =
@@ -871,9 +861,9 @@ export function useChat() {
           settings.localModel
         await runChatOrchestrationTurn({
           convId,
-          assistantId: newAssistantId,
-          // Sin streamPrefix: burbuja nueva, no stitch en la anterior
-          streamPrefix: '',
+          assistantId: assistantMsgId,
+          // C2: stitch into the same bubble via streamPrefix = prior
+          streamPrefix: priorFull,
           trimmed: instruction,
           hasAtt: false,
           attachments: undefined,
@@ -900,17 +890,36 @@ export function useChat() {
           setRollingSummary
         })
         try {
-          const after = getActive()?.messages.find((m) => m.id === newAssistantId)
-          const final = String(after?.content || '').trim()
-          updateMessage(convId, newAssistantId, {
+          const after = getActive()?.messages.find((m) => m.id === assistantMsgId)
+          const raw = String(after?.content || '').trim()
+          let final = raw || priorFull
+          try {
+            const {
+              extractContinueFragment,
+              buildContinuedContent,
+              recoverContinuedBubble
+            } = await import('@core/chat/stitch-continuation')
+            const frag =
+              extractContinueFragment(priorFull, {
+                visible: raw,
+                metaContent: raw
+              }) || ''
+            const merged = buildContinuedContent(priorFull, frag || raw)
+            const recovered = recoverContinuedBubble(priorFull, merged)
+            final = recovered.content || priorFull
+          } catch {
+            /* keep orchestrator result */
+          }
+          updateMessage(convId, assistantMsgId, {
             content: final,
             isStreaming: false,
             meta: {
-              ...((after?.meta as object) || {}),
-              kind: 'app-continue',
-              continueOf: assistantMsgId,
+              ...((after?.meta as object) || (prev.meta as object) || {}),
+              continueResolved: true,
               continuing: false,
-              continuedAt: Date.now()
+              continuedAt: Date.now(),
+              limited: false,
+              kind: (after?.meta as { kind?: string } | undefined)?.kind || 'app-continue'
             }
           })
         } catch {
@@ -920,9 +929,14 @@ export function useChat() {
         console.warn('[continueWriting] failed', e)
         setError(e instanceof Error ? e.message : String(e))
         try {
-          updateMessage(convId, newAssistantId, {
-            content: '(No se pudo continuar. Prueba de nuevo.)',
-            isStreaming: false
+          updateMessage(convId, assistantMsgId, {
+            isStreaming: false,
+            meta: {
+              ...((prev.meta as object) || {}),
+              continuing: false,
+              continueResolved: true,
+              limited: true
+            }
           })
         } catch {
           /* */

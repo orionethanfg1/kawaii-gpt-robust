@@ -1,3 +1,16 @@
+## 0.12.0-beta rev.jz
+
+- **C2 + C4 continuar escribiendo:**
+  - Continuar escribe en el **mismo mensaje** con `streamPrefix = prior` (sin burbuja temporal permanente).
+  - Prompt C4: solo tramo nuevo; cola/última línea como contexto no copiable.
+  - `stripPriorHead` refuerza anti-eco (prior completo + párrafos repetidos).
+  - Post-proceso: `extractContinueFragment` → `buildContinuedContent` → `recoverContinuedBubble`.
+  - Tests anti-eco C2/C4.
+
+## 0.12.0-beta rev.jy
+
+- **C2 continuar escribiendo:** al continuar, el fragmento nuevo se fusiona en el mensaje original vía `buildContinuedContent`/`stitchContinuation` y se borra la burbuja temporal si hay texto útil nuevo (sin eco permanente de párrafo). Si no hay fragmento útil, se conserva la burbuja de continuación.
+
 ## 0.12.0-beta rev.jx
 
 - **Fix stitchContinuation:** tras dedupe de solape, no pegar palabras (`frase` + `y más`); solo une sin espacio en cortes mid-word reales (`un`+`iverso`).

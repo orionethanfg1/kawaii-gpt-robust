@@ -3,7 +3,7 @@
 | Campo | Valor |
 |-------|--------|
 | Versión | **0.12.0-beta** |
-| Revisión | **rev.jv** |
+| Revisión | **rev.jz** |
 | Fuente de verdad del objetivo persistente | `docs/PERSISTENT-JARVIS-ROADMAP.md` |
 | Fecha de esta nota | 2026-12-07 |
 
@@ -21,7 +21,7 @@
 
 | Gate | Estado |
 |------|--------|
-| C0–C6 estabilidad continue/stitch | **C1 aplicado (pure policy)** (plan en roadmap) |
+| C0–C6 estabilidad continue/stitch | **C1+C3+C2 aplicados (pure policy + stitch fusion)** (plan en roadmap) |
 
 ## Otros
 

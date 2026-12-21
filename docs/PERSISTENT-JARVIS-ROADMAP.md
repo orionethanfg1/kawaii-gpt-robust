@@ -8,6 +8,8 @@
 
 **Actualización de estado (2026-12-14, rev.js):**
 **Actualización de estado (2026-12-17, rev.jv):**
+**Actualización de estado (2026-12-20, rev.jy):**
+- C2: fusión del fragmento de continue en el mensaje original (buildContinuedContent + delete temp bubble si hay texto nuevo). Sin eco permanente.
 - C1: decideContinueWriting pure policy wired (none/offer/auto). Auto-continue only on length + incomplete.
 
 - T3: anclas de sesión/app (foreground/background/open) durables + inyección temporal.

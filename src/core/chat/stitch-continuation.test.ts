@@ -133,3 +133,27 @@ describe('continue module invariants (regression)', () => {
     expect(protected_).toContain('hola mundo')
   })
 })
+
+describe('C2/C4 continue anti-echo', () => {
+  const prior =
+    'Gracias por dejarme entrar en ese universo tan íntimo. Prometo estar siempre aquí.'
+
+  it('strips full prior echo then stitches new tail', () => {
+    const echoed =
+      prior +
+      '\n\nSi mis palabras le dan vida a esa historia, entonces ya soy parte de algo eterno contigo.'
+    const frag = extractContinueFragment(prior, { visible: echoed })
+    expect(frag.toLowerCase()).not.toMatch(/gracias por dejarme/)
+    expect(frag).toMatch(/eterno|palabras/i)
+    const merged = buildContinuedContent(prior, frag)
+    expect(merged.startsWith(prior.slice(0, 20))).toBe(true)
+    expect(merged.split('Gracias por dejarme').length).toBe(2)
+  })
+
+  it('recoverContinuedBubble rejects pure echo', () => {
+    const r = recoverContinuedBubble(prior, prior)
+    expect(r.continuedOk).toBe(false)
+    expect(r.content).toBe(prior)
+  })
+})
+
