@@ -255,6 +255,11 @@ export const ChatView = memo(function ChatView({ onOpenSettings, onOpenWizard }:
     seed?: number
     alreadyBridged?: boolean
   }>({})
+  const closeImagePanel = useCallback(() => {
+    setImageOpen(false)
+    setImagePrefill('')
+    setImageBridge({})
+  }, [])
 
   useEffect(() => {
     const handler = (ev: Event) => {
@@ -625,11 +630,7 @@ export const ChatView = memo(function ChatView({ onOpenSettings, onOpenWizard }:
           >
             <ImageGenPanel
               open={imageOpen}
-              onClose={() => {
-                setImageOpen(false)
-                setImagePrefill('')
-                setImageBridge({})
-              }}
+              onClose={closeImagePanel}
               initialPrompt={imagePrefill}
               bridgedNegative={imageBridge.negativePrompt}
               bridgedWidth={imageBridge.width}

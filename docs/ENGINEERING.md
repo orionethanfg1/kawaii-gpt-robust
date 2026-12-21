@@ -37,7 +37,7 @@ IPC modular: src/main/ipc/ (forge, catalog, web, plugins, ...).
 | **E0** | Higiene de repo | version/revision alineados; docs ENGINEERING+ROADMAP;  release:check documentado |
 | **E1** | Presupuesto de monolitos | HECHO: forge-api-resolve.ts + image-ipc tryA1111 usa resolveForgeApiForGeneration |
 | **E2** | Contratos automatizados | HECHO rev.d: verify-step1 + smoke-step3 cubren R2, forge-api-resolve, ensureForgeReady, image-size/subject-prompt |
-| **E3** | Checklist release 0.10.x | HECHO rev.e: RELEASE-0.10.md + limitaciones en CHANGELOG |
+| **E3** | Checklist release 0.10.x | HECHO rev.e; el registro histórico permanece en CHANGELOG |
 | **E4** | Plugin identity-match | Solo cuando E0-E2 no esten en rojo; pre-helper + post-score bajo plugins/|
 
 ## Carril producto (después o en paralelo fino)

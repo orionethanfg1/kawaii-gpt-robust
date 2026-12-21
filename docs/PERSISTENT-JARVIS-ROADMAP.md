@@ -6,10 +6,16 @@
 **Baseline de ejecución B0:** `ce4374b7c25f83bf92a49e1d06bed3362ecacee8` (`v0.12.0-beta`), Windows 11 Pro build 26300, Node `v24.19.0`, npm `12.0.2`; árbol de trabajo limpio al iniciar.
 **Fuente de verdad para el objetivo persistente:** este documento. El código y las pruebas actuales mandan sobre cualquier estado aspiracional de otros documentos.
 
+**Estado vigente (2026-12-21, rev.ka):**
+- M0–M3 mantienen los estados detallados en [STATUS.md](./STATUS.md); M4 sigue abierto y M1 aún requiere E2E real con reinicio.
+- C1–C4 están integrados en el flujo actual. La continuación conserva la burbuja y el ID del asistente; rev.ka añade un gate para diferir memoria/estado relacional hasta tener el texto completo y usa el mensaje visible original del usuario, no la instrucción interna `[APP]`.
+- C5 requiere validar el aislamiento documental de extremo a extremo; C6 requiere smoke manual con límite de tokens bajo.
+- `ImageGenPanel` queda aislado de actualizaciones ajenas de chat/settings mediante selectores Zustand acotados.
+
 **Actualización de estado (2026-12-14, rev.js):**
 **Actualización de estado (2026-12-17, rev.jv):**
 **Actualización de estado (2026-12-20, rev.jy):**
-- C2: fusión del fragmento de continue en el mensaje original (buildContinuedContent + delete temp bubble si hay texto nuevo). Sin eco permanente.
+- C2: continuar usa el mismo mensaje y `streamPrefix = prior`; el host fusiona el fragmento nuevo en esa burbuja. Sin burbuja temporal permanente.
 - C1: decideContinueWriting pure policy wired (none/offer/auto). Auto-continue only on length + incomplete.
 
 - T3: anclas de sesión/app (foreground/background/open) durables + inyección temporal.
@@ -160,7 +166,7 @@ Si la persistencia actual no permite transacciones, migraciones y actualización
 | Orchestrator X0–X9 | seguir extrayendo módulos verticalmente | que “deflate completo” certifique continuidad persistente |
 | Estabilidad Jarvis/companion G0–G7 | sus gates de archivos, memoria, agenda e imagen son prerequisitos | que un test unitario sustituya E2E o smoke manual |
 
-Documentos complementarios: [DECISION-LAYER-AND-JARVIS-COMPANION.md](./DECISION-LAYER-AND-JARVIS-COMPANION.md), [JARVIS-AGENT.md](./JARVIS-AGENT.md), [JARVIS-COMPANION-STABILIZATION-PLAN.md](./JARVIS-COMPANION-STABILIZATION-PLAN.md), [COMPANION-MEMORY-RELIABILITY-PLAN.md](./COMPANION-MEMORY-RELIABILITY-PLAN.md), [MEMORY-STACK.md](./MEMORY-STACK.md), [HARNESS.md](./HARNESS.md) y [ROADMAP.md](./ROADMAP.md).
+Referencias vigentes: [DECISION-LAYER-AND-JARVIS-COMPANION.md](./DECISION-LAYER-AND-JARVIS-COMPANION.md) (arquitectura complementaria), [JARVIS-AGENT.md](./JARVIS-AGENT.md), [HARNESS.md](./HARNESS.md), [ROADMAP.md](./ROADMAP.md), [STATUS.md](./STATUS.md) y [CONTINUE-WRITING-STABILITY-PLAN.md](./CONTINUE-WRITING-STABILITY-PLAN.md). Los planes anteriores de memoria/estabilización y los checklists 0.10/0.11 se retiraron por estar sustituidos; su historial queda en Git.
 
 ## 4. Secuencia de bloques
 
@@ -452,7 +458,7 @@ Si `typecheck` global ya falla, registrar baseline comparable, corregir primero 
 
 Este plan es autocontenido. Para continuar sin acceso a conversaciones previas:
 
-1. Lee este documento y luego `docs/ROADMAP.md`, `docs/DECISION-LAYER-AND-JARVIS-COMPANION.md`, `docs/JARVIS-COMPANION-STABILIZATION-PLAN.md` y el documento del bloque asignado.
+1. Lee este documento y luego `docs/ROADMAP.md`, `docs/STATUS.md`, `docs/DECISION-LAYER-AND-JARVIS-COMPANION.md` y el documento del bloque asignado.
 2. Confirma la revisión real y `git status`; la revisión del encabezado es histórica, no una suposición sobre el checkout futuro.
 3. Identifica el primer bloque sin evidencia de salida. No empieces directamente por una feature posterior.
 4. Inspecciona código/test actuales; no confíes en que las rutas de archivos o estados de la tabla siguen iguales.
@@ -475,27 +481,19 @@ Estas fuentes describen patrones y capacidades; los gates de este documento debe
 
 ## C — Continuar escribiendo (estabilidad)
 
-**Problema observado (rev.js y anteriores):** la respuesta se parte en burbujas que **repiten** párrafos, arrancan a mitad de frase («de fuerzas cuando…») o el auto-continue dispara cuando el mensaje ya era usable. En el pasado el stitch en una sola burbuja era más coherente; el cambio a «burbuja separada sin `streamPrefix`» + auto-continue laxo reintrodujo fallos.
+**Problema original:** respuestas cortadas podían repetirse o producir una segunda burbuja; el auto-continue también podía activarse sobre respuestas conversacionales utilizables. El estado actual ya conserva una sola burbuja, pero faltaba cerrar su relación con memoria.
 
-**Módulos ya existentes (no reescribir monolitos):**
-- `src/core/chat/stitch-continuation.ts` — `looksIncompleteAssistantText`, `shouldOfferContinueWriting`, `stitchContinuation`, `continuationTail`
-- `useChat.continueWriting` — burbuja nueva + instrucción `[APP] Continúa…`
-- Auto-continue post-turno en `useChat` (usa solo `looksIncomplete`, **no** `shouldOfferContinueWriting`)
-- UI botón en `MessageBubble`
-- Separación doc: `cancelPendingDocAutoContinue('write-continue')`
+| Slice | Estado actual |
+|---|---|
+| **C0** Corpus | Pruebas puras cubren cortes, respuestas conversacionales, mid-word, deduplicación y fragmentos repetidos; seguir ampliándolo con casos de runtime. |
+| **C1** Política | `decideContinueWriting` es la política común de offer/auto/none. |
+| **C2** Misma burbuja | `streamPrefix` y el ID del mensaje original se conservan; el fragmento se fusiona en la misma respuesta. |
+| **C3** Auto-continue | Solo ocurre con señal de límite/incompletitud y una vez; no por una respuesta breve normal. |
+| **C4** Prompt y anti-eco | Pide únicamente texto nuevo; el host fusiona/deduplica el fragmento. |
+| **C5** Separación documental | Hay aislamiento en el orquestador; falta validar el cruce lectura-documento/escritura en un recorrido completo. |
+| **C6** Smoke manual | Pendiente: provocar un corte con pocos tokens, continuar y verificar una sola respuesta legible y el estado del botón. |
 
-### Slices
+**Rev.ka — memoria sobre la respuesta canónica:** la recolección, revisión LLM, ánimo del asistente y actualización relacional esperan a que la respuesta fusionada sea elegible como completa. La continuación no vuelve a procesar el ánimo/episodio del usuario; la extracción de intimidad se evalúa sobre la conversación visible, excluyendo instrucciones `[APP]`. El turno visible previo se pasa por separado y el recibo conserva idempotencia por conversación y burbuja.
 
-| ID | Qué | Criterio de hecho |
-|----|-----|-------------------|
-| **C0** | Corpus de regresión (casos: corte real length; frase corta completa; eco de párrafo; continuación mid-word; español MX con «…» estilístico) | Tests pure en `stitch-continuation` + gate |
-| **C1** | **Una política** `decideContinueWriting({ text, finishReason, meta })` → `none` \| `offer` \| `auto` | useChat + MessageBubble + orchestrator consumen la misma función |
-| **C2** | **Modo stitch preferido:** al continuar, generar con cola de contexto pero **fusionar** el fragmento en el mensaje original vía `stitchContinuation` (o streamPrefix=prior) y **no** dejar una segunda burbuja con eco; si se mantiene burbuja separada, el modelo solo puede emitir **texto nuevo** y el host aplica strip de eco antes de pintar | 0 ecos de párrafos completos en suite C0 |
-| **C3** | Auto-continue **solo** si política = `auto` (limited/finishReason length + `shouldOfferContinueWriting` + una vez). Prohibido auto por solo «termina en letra» en mensajes cortos | No auto en respuestas &lt;120 chars “completas de conversación” |
-| **C4** | Prompt de continue: ancla última línea + cola; prohibir repetir cualquier párrafo del prior; post-proceso `stitchContinuation` obligatorio | Tests de strip |
-| **C5** | Aislar de «continuar lectura»: write-continue nunca arma doc auto; doc never usa continueWriting | Tests B1 ya existentes + 1 caso cruzado |
-| **C6** | Smoke manual: cortar con max tokens bajos → un solo hilo legible; botón desaparece al resolver | Checklist en STATUS |
-
-**Orden de implementación:** C1 → C3 → C2/C4 → C0 ampliado → C5/C6.  
-**No ampliar** recolección ni iniciativa en este carril.
+**Siguiente gate:** C5/C6 manual/integrado, además del E2E de memoria tras reinicio requerido por M1. No declarar el flujo cerrado únicamente por pruebas unitarias/build.
 

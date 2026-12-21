@@ -1,3 +1,10 @@
+## 0.12.0-beta rev.ka
+
+- **Memoria + continuación:** no promover la respuesta del asistente, programar revisión LLM ni avanzar la relación mientras siga incompleta; al completarla, usar el texto fusionado y el turno visible original, nunca la instrucción interna `[APP]`.
+- **Idempotencia:** la recolección completa conserva el recibo por conversación y burbuja estable, incluido el caso de continuación.
+- **Rendimiento UI:** `ImageGenPanel` usa selectores acotados de Zustand, y su callback de cierre estable evita renders provocados por cambios ajenos al panel.
+- **Documentación:** roadmap, estado, versión y referencias de archivo alineados; se retiran planes sustituidos y documentos de release antiguos.
+
 ## 0.12.0-beta rev.jz
 
 - **C2 + C4 continuar escribiendo:**

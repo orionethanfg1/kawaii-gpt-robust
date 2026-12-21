@@ -809,9 +809,11 @@ export function useChat() {
       if (!priorFull) return
 
       let continuationTailFn: (p: string, n?: number) => string
+      let memoryUserText = ''
       try {
         const mod = await import('@core/chat/stitch-continuation')
         continuationTailFn = mod.continuationTail
+        memoryUserText = mod.originalUserTextForAssistantReply(conv.messages, assistantMsgId)
       } catch {
         continuationTailFn = (p, n = 480) => p.slice(-(n || 480))
       }
@@ -864,6 +866,7 @@ export function useChat() {
           assistantId: assistantMsgId,
           // C2: stitch into the same bubble via streamPrefix = prior
           streamPrefix: priorFull,
+          memoryUserText,
           trimmed: instruction,
           hasAtt: false,
           attachments: undefined,

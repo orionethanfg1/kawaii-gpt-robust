@@ -14,14 +14,14 @@
 - **[HUMAN-PRIORITY.md](./HUMAN-PRIORITY.md)** — prioridad primordial (parecer humana)
 - **[MODEL-AGENCY.md](./MODEL-AGENCY.md)** — maximizar cada modelo; la app es el agente
 
-## Activa (0.10+)
+## Documentación vigente
 | Doc | Uso |
 |-----|-----|
 | [COMPANION-EVOLUTION.md](./COMPANION-EVOLUTION.md) | **Propósito** companion, relación, autodiagnóstico, etapa |
-| [COMPANION-MEMORY-RELIABILITY-PLAN.md](./COMPANION-MEMORY-RELIABILITY-PLAN.md) | Plan memoria asistente B0–B6 |
-| [PLAN-ROBUSTEZ-0.10.md](./PLAN-ROBUSTEZ-0.10.md) | Plan cerrado 0.10 |
-| [RELEASE-0.10.md](./RELEASE-0.10.md) | Checklist release |
-| [SMOKE-0.10.md](./SMOKE-0.10.md) | Smoke rápido |
+| [PERSISTENT-JARVIS-ROADMAP.md](./PERSISTENT-JARVIS-ROADMAP.md) | **Plan canónico** de memoria, continuidad, iniciativa y gates |
+| [STATUS.md](./STATUS.md) | Revisión y estado de gates |
+| [DECISION-LAYER-AND-JARVIS-COMPANION.md](./DECISION-LAYER-AND-JARVIS-COMPANION.md) | Referencia complementaria de arquitectura |
+| [BETA-0.12.md](./BETA-0.12.md) / [SMOKE-0.12.md](./SMOKE-0.12.md) | Corte beta y validación manual |
 | [RECOVERY-CHECK.md](./RECOVERY-CHECK.md) | Recovery |
 | [PLUGINS.md](./PLUGINS.md) | Manifiestos plugins/ |
 | [SEARXNG.md](./SEARXNG.md) | Web local fiable |

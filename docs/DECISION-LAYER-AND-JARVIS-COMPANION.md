@@ -1,6 +1,4 @@
-> **SUPERSEDED (2026-12-07).** No usar para desarrollo actual.
-> Fuente de verdad: `docs/PERSISTENT-JARVIS-ROADMAP.md` + `docs/STATUS.md`.
-> Este documento se conserva solo como historial (Capa decisión (histórico)).
+> **Referencia complementaria, no fuente de estado.** Para alcance, revisión y gates vigentes, consultar [PERSISTENT-JARVIS-ROADMAP.md](./PERSISTENT-JARVIS-ROADMAP.md) y [STATUS.md](./STATUS.md). Los principios de arquitectura de este documento siguen siendo contexto, no una especificación de implementación actual.
 
 # Capa de decisión + convivencia Jarvis / Companion
 

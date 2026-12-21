@@ -4,6 +4,8 @@ import {
   continuationTail,
   looksIncompleteAssistantText,
   decideContinueWriting,
+  isReplyCompleteForMemory,
+  originalUserTextForAssistantReply,
   extractContinueFragment,
   buildContinuedContent,
   recoverContinuedBubble,
@@ -75,6 +77,52 @@ describe('decideContinueWriting (C1 pure policy)', () => {
     const longCut =
       'Prometo estar siempre aquí, escuchándote con toda mi atención y amando cada una de las palabras que nazcan de tu alma, porque'
     expect(decideContinueWriting(longCut, {})).toBe('offer')
+  })
+})
+
+describe('assistant memory completion gate', () => {
+  const incomplete =
+    'Me gusta el café de olla por las mañanas, sobre todo cuando puedo tomarlo con calma y disfrutar el aroma que queda en la cocina, porque'
+  const complete =
+    'Me gusta el café de olla por las mañanas. Disfruto su aroma y el momento tranquilo que acompaña.'
+
+  it('defers memory for an incomplete reply that can be continued', () => {
+    expect(isReplyCompleteForMemory(incomplete, { finishReason: 'stop' })).toBe(false)
+  })
+
+  it('accepts the completed stitched reply and rejects explicit truncation', () => {
+    expect(isReplyCompleteForMemory(complete, { finishReason: 'stop' })).toBe(true)
+    expect(isReplyCompleteForMemory(complete, { finishReason: 'length' })).toBe(false)
+    expect(isReplyCompleteForMemory(complete, { limited: true })).toBe(false)
+  })
+})
+
+describe('original user turn for a continued assistant reply', () => {
+  it('skips hidden app instructions and finds the visible user message before the bubble', () => {
+    expect(
+      originalUserTextForAssistantReply(
+        [
+          { id: 'user-1', role: 'user', content: '¿Qué te gusta tomar?' },
+          { id: 'assistant-1', role: 'assistant', content: 'Me gusta el café de olla porque' },
+          {
+            id: 'app-1',
+            role: 'user',
+            content: '[APP] Continúa la respuesta',
+            meta: { kind: 'app-continue', hideFromUi: true }
+          }
+        ],
+        'assistant-1'
+      )
+    ).toBe('¿Qué te gusta tomar?')
+  })
+
+  it('returns empty when the assistant reply has no visible user turn', () => {
+    expect(
+      originalUserTextForAssistantReply(
+        [{ id: 'assistant-1', role: 'assistant', content: 'Hola.' }],
+        'assistant-1'
+      )
+    ).toBe('')
   })
 })
 

@@ -4,7 +4,8 @@ import { recommendSdParams } from '@core/generative/prompt-compose'
 import { runImageBatch } from '../lib/run-image-batch'
 import { enhanceImagePrompt } from '@core/generative/enhance-prompt'
 import { parseImageIntent } from '@core/generative/prompt-compose'
-import { useEffect, useId, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { FolderOpen, Image as ImageIcon, Loader2, Square, X } from 'lucide-react'
 import {
   activityProgress,
@@ -46,7 +47,7 @@ const ASPECT_PRESETS: { id: string; label: string; w: number; h: number }[] = [
   { id: '2:3', label: '2:3', w: 768, h: 1152 }
 ]
 
-export function ImageGenPanel({
+export const ImageGenPanel = memo(function ImageGenPanel({
   open,
   onClose,
   initialPrompt = '',
@@ -56,9 +57,25 @@ export function ImageGenPanel({
   bridgedSeed,
   promptAlreadyBridged = false
 }: Props) {
-  const settings = useSettingsStore((s) => s.settings)
+  const settings = useSettingsStore(
+    useShallow((s) => ({
+      a1111BaseUrl: s.settings.a1111BaseUrl,
+      a1111CfgScale: s.settings.a1111CfgScale,
+      a1111Checkpoint: s.settings.a1111Checkpoint,
+      a1111Steps: s.settings.a1111Steps,
+      character: s.settings.character,
+      imageHeight: s.settings.imageHeight,
+      imageProviderMode: s.settings.imageProviderMode,
+      imageTimeoutMs: s.settings.imageTimeoutMs,
+      imageUseCharacterStyle: s.settings.imageUseCharacterStyle,
+      imageWidth: s.settings.imageWidth,
+      uiComplexity: s.settings.uiComplexity
+    }))
+  )
   const updateSettings = useSettingsStore((s) => s.update)
-  const { activeId, create, addMessage } = useChatStore()
+  const activeId = useChatStore((s) => s.activeId)
+  const create = useChatStore((s) => s.create)
+  const addMessage = useChatStore((s) => s.addMessage)
 
   const [prompt, setPrompt] = useState(initialPrompt)
   const [negative, setNegative] = useState(bridgedNegative || DEFAULT_NEGATIVE)
@@ -1368,4 +1385,4 @@ export function ImageGenPanel({
       </div>
     </div>
   )
-}
+})

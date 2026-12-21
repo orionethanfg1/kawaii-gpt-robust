@@ -127,6 +127,39 @@ export function decideContinueWriting(
   return 'offer'
 }
 
+export function isReplyCompleteForMemory(
+  text: string,
+  opts?: { finishReason?: string | null; limited?: boolean }
+): boolean {
+  const reason = String(opts?.finishReason || '').toLowerCase()
+  if (!String(text || '').trim() || opts?.limited || reason === 'length') return false
+  return decideContinueWriting(text, { finishReason: reason }) === 'none'
+}
+
+export function originalUserTextForAssistantReply(
+  messages: readonly {
+    id: string
+    role?: string
+    content?: string
+    meta?: Record<string, unknown>
+  }[],
+  assistantMessageId: string
+): string {
+  const assistantIndex = messages.findIndex((message) => message.id === assistantMessageId)
+  if (assistantIndex < 0) return ''
+
+  for (let i = assistantIndex - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (message.role !== 'user' || message.meta?.hideFromUi === true) continue
+    const text = String(message.content || '').trim()
+    if (!text || /^\[APP\]/i.test(text)) continue
+    const kind = String(message.meta?.kind || '')
+    if (kind.startsWith('app-')) continue
+    return text
+  }
+  return ''
+}
+
 /** Longest overlap of suffix(prev) with prefix(next), chars */
 function overlapLen(a: string, b: string, max = 800): number {
   const n = Math.min(max, a.length, b.length)

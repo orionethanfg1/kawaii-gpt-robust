@@ -11,7 +11,7 @@ Ver `docs/REASONING-UI.md` — thinking separado, no desactivado.
 
 Documento de **propósito** y estado: por qué existe el personaje, cómo crece la relación y hacia dónde va la inteligencia de la app.
 
-Relacionado: [MEMORY-STACK.md](./MEMORY-STACK.md) · [COMPANION-MEMORY-RELIABILITY-PLAN.md](./COMPANION-MEMORY-RELIABILITY-PLAN.md) · [ENGINEERING.md](./ENGINEERING.md) · [ROADMAP.md](./ROADMAP.md) · [HARNESS.md](./HARNESS.md)
+Relacionado: [PERSISTENT-JARVIS-ROADMAP.md](./PERSISTENT-JARVIS-ROADMAP.md) · [STATUS.md](./STATUS.md) · [ENGINEERING.md](./ENGINEERING.md) · [ROADMAP.md](./ROADMAP.md) · [HARNESS.md](./HARNESS.md)
 
 ---
 
@@ -93,14 +93,14 @@ La regla de ingeniería se mantiene: **diagnóstico y corrección viven en módu
 
 ## 4. Etapa actual y qué falta
 
-**Versión de producto:** 0.10.x (revisiones `rev.*` en `src/shared/version.ts`).
+**Versión de producto:** 0.12.0-beta (revisiones `rev.*` en `src/shared/version.ts`).
 
 ### Dónde estamos
 
 | Área | Etapa | Notas |
 |------|-------|-------|
 | Companion / personalidad | **Base sólida** | Character, rol, estilo, iniciativa |
-| Memoria dual usuario/asistente | **M0–M5 hechos** | Onboarding, chips, extract, confianza/apodos |
+| Memoria dual usuario/asistente | **M0–M3 implementados** | Recolección y recuperación tipadas; E2E M1 y M4 siguen abiertos |
 | Individualidad al hablar de gustos | **Reciente** | No inyectar likes del usuario cuando preguntan *a ti* |
 | Relación evolutiva | **Parcial** | Stages + nicknames; aún poca “vida” espontánea estable |
 | Autodiagnóstico | **Útil** | Harness y probes; UX a veces ruidosa |
@@ -108,18 +108,9 @@ La regla de ingeniería se mantiene: **diagnóstico y corrección viven en módu
 | Identidad visual | **Baseline congelada** | FaceID/refs; no priorizar más prompts a ciegas |
 | Ingeniería / monolitos | **Avanzada** | Fases de send, postReplyFinalize, orchestration turn |
 
-### Memoria del asistente (carril activo)
+### Memoria y continuidad (estado vigente rev.ka)
 
-Plan de implementación: [COMPANION-MEMORY-RELIABILITY-PLAN.md](./COMPANION-MEMORY-RELIABILITY-PLAN.md).
-
-| Bloque | Estado |
-|--------|--------|
-| B0 Diagnóstico runtime (respuesta → store → panel → reinicio) | En curso |
-| B1 Postproceso sin cortar gustos distintos | Parcial (Copilot + tests) |
-| B2 Categorías stable / relational | Hecho (rev.cf) |
-| B2b Estados afectivos («hoy me siento…», TTL) | Diferido |
-| temporary en likes (omitir) | Hecho; B2b los reutilizará con caducidad |
-| B3–B6 Reconciliación, UI, uso selectivo, validación E2E | Pendiente |
+La fuente actual de alcance es el [roadmap persistente](./PERSISTENT-JARVIS-ROADMAP.md), no los cortes históricos B0–B6. En rev.ka, una respuesta que aún puede continuarse no se promueve a memoria ni dispara revisión/actualización relacional. La continuación usa el mensaje visible original del usuario y, al completar la misma burbuja, conserva el recibo idempotente por turno. El E2E real con reinicio y el gate M4 de objetivos durables siguen pendientes; consulta [STATUS.md](./STATUS.md).
 
 ### AC2 + Plugins P2 + Convivencia 14B (rev.do)
 

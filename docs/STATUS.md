@@ -3,9 +3,9 @@
 | Campo | Valor |
 |-------|--------|
 | Versión | **0.12.0-beta** |
-| Revisión | **rev.jz** |
+| Revisión | **rev.ka** |
 | Fuente de verdad del objetivo persistente | `docs/PERSISTENT-JARVIS-ROADMAP.md` |
-| Fecha de esta nota | 2026-12-07 |
+| Fecha de esta nota | 2026-12-21 |
 
 ## Gates memoria (M)
 
@@ -21,7 +21,8 @@
 
 | Gate | Estado |
 |------|--------|
-| C0–C6 estabilidad continue/stitch | **C1+C3+C2 aplicados (pure policy + stitch fusion)** (plan en roadmap) |
+| C0–C6 estabilidad continue/stitch | **C1–C4 implementados** (misma burbuja, política común, auto-continuación acotada y prompt anti-eco); falta smoke manual C6 y validar C5 integrado |
+| Memoria en continuación | **rev.ka:** la respuesta del asistente y los efectos relacionales esperan a completarse; continuación reusa el turno visible original, no la instrucción `[APP]` |
 
 ## Otros
 
@@ -39,3 +40,5 @@
 - Misión producto: `docs/MISSION.md`
 
 Planes históricos de memoria/estabilización anteriores a M0–M3 quedan **superseded** por el roadmap persistente.
+
+La suite automatizada cubre ahora la elegibilidad de memoria para respuestas incompletas/completadas y la selección del mensaje visible original en una continuación. Sigue pendiente validar el recorrido real en Electron con límite de tokens bajo y revisión del estado de memoria tras reinicio.

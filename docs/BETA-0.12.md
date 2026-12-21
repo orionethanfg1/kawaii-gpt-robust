@@ -11,6 +11,7 @@
 - Lectura docs: progressive + **Leer y recordar** (ingesta + seek)
 - Lectura docs: cursor hasta el final del archivo; visitas por capítulo
 - Versionado: **solo betas hasta 1.0.0**
+- **rev.ka:** memoria coherente con respuestas continuadas; revisión y estado relacional solo tras completar el mismo mensaje
 
 ## Requisitos de usuario
 
@@ -46,6 +47,4 @@ Artefactos en `dist/`. Sin firma de código → SmartScreen puede avisar.
 Ver **fase Agente** en `docs/ROADMAP.md` y `docs/JARVIS-AGENT.md`:
 archivos bajo decisión del LLM, bandeja + agenda, comandos de host acotados.
 
-## Documentación obsoleta
-
-- `BETA-0.11.md`, `SMOKE-0.10.md`, `RELEASE-0.10.md`, `PLAN-ROBUSTEZ-0.10.md` → históricos; usar este doc y `SMOKE-0.12.md` si existe.
+Los documentos de release 0.10/0.11 sustituidos se retiraron del árbol vigente; su historial permanece en Git.

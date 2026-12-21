@@ -9,8 +9,8 @@
 
 Chat de escritorio (Windows) con personalidad, modelos locales y cloud, imagen (Forge/SD + identidad facial), música (ACE), voz (TTS) y mini-juegos.
 
-**Versión actual: 0.12.0-beta** — ver `package.json` / `src/renderer/src/shared/version.ts`.
-Plan de estabilización: [docs/JARVIS-COMPANION-STABILIZATION-PLAN.md · docs/DECISION-LAYER-AND-JARVIS-COMPANION.md](docs/JARVIS-COMPANION-STABILIZATION-PLAN.md · docs/DECISION-LAYER-AND-JARVIS-COMPANION.md). Checklist beta: [docs/BETA-0.12.md](docs/BETA-0.12.md).
+**Versión actual: 0.12.0-beta** — ver `package.json` / `src/shared/version.ts` (incluye la revisión visible en la app).
+Plan canónico y estado: [docs/PERSISTENT-JARVIS-ROADMAP.md](docs/PERSISTENT-JARVIS-ROADMAP.md) · [docs/STATUS.md](docs/STATUS.md). Checklist beta: [docs/BETA-0.12.md](docs/BETA-0.12.md).
 
 **Identidad local (tipo ChatGPT, offline):** ver [docs/IDENTITY-LOCAL-PLAN.md](docs/IDENTITY-LOCAL-PLAN.md).
 

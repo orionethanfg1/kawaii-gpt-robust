@@ -66,6 +66,8 @@ export type ChatOrchestrationTurnCtx = {
   assistantId: string
   /** When set (e.g. Continuar escribiendo), stream tokens are painted as prefix + new text */
   streamPrefix?: string
+  /** Visible user turn paired with the assistant bubble, excluding internal APP instructions. */
+  memoryUserText?: string
   trimmed: string
   hasAtt: boolean
   attachments?: import('@core/conversation').Attachment[]
@@ -111,6 +113,7 @@ export async function runChatOrchestrationTurn(ctx: ChatOrchestrationTurnCtx): P
     convId,
     assistantId,
     streamPrefix = '',
+    memoryUserText,
     trimmed,
     hasAtt,
     attachments,
@@ -1423,7 +1426,8 @@ export async function runChatOrchestrationTurn(ctx: ChatOrchestrationTurnCtx): P
               finalizeCompletedAssistantReply({
                 convId: convId!,
                 assistantId,
-                userText: trimmed,
+                userText: memoryUserText ?? trimmed,
+                continuation: Boolean(streamPrefix.trim()),
                 orchestratorContent: best || metaContent || acc,
                 finishReason: meta?.finishReason,
                 limited: meta?.limited

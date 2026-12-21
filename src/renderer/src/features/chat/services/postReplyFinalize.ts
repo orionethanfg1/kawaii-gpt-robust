@@ -31,6 +31,7 @@ import {
   clearPendingCharacterPhotoOffer
 } from '@core/image/character-photo-offer'
 import { detectThirdPartyPhotoIntent } from '@core/image/wardrobe-classify'
+import { isReplyCompleteForMemory } from '@core/chat/stitch-continuation'
 import { createAssistantMemoryTurnReceipt } from '@core/conversation/assistant-memory-idempotency'
 
 export type PostReplyFinalizeArgs = {
@@ -40,6 +41,8 @@ export type PostReplyFinalizeArgs = {
   userText: string
   /** Full text from orchestrator (pre-UI), if any */
   orchestratorContent?: string
+  /** True when this finalization completes an existing assistant bubble. */
+  continuation?: boolean
   finishReason?: string | null
   limited?: boolean
 }
@@ -59,6 +62,18 @@ export function finalizeCompletedAssistantReply(
   args: PostReplyFinalizeArgs
 ): PostReplyFinalizeResult {
   const { convId, assistantId, userText } = args
+  const orchestratorReply = String(args.orchestratorContent || '')
+  const storedReply = String(
+    useChatStore
+      .getState()
+      .conversations.find((conversation) => conversation.id === convId)
+      ?.messages.find((message) => message.id === assistantId)?.content || ''
+  )
+  const inputReply = storedReply.length > orchestratorReply.length ? storedReply : orchestratorReply
+  const inputReplyComplete = isReplyCompleteForMemory(inputReply, {
+    finishReason: args.finishReason,
+    limited: args.limited
+  })
 
   // Persist after every completed turn (companion history must not vanish)
   try {
@@ -79,185 +94,201 @@ export function finalizeCompletedAssistantReply(
     /* */
   }
 
-  // R4: clear intimacy soft-no if user reopens or fact is stale
-  try {
-    const s0 = useSettingsStore.getState().settings
-    const mem0 = s0.userMemory || { facts: [] }
-    let facts = clearStaleIntimacyBoundary(mem0.facts || [], {
-      lastBoundaryAt: s0.relationshipState?.lastIntimacyProposalAt
-    })
-    if (userReopenedIntimacy(userText || '')) {
-      facts = clearStaleIntimacyBoundary(facts, { force: true })
-      const rel = { ...(s0.relationshipState || {}), intimacyOpen: true, updatedAt: Date.now() }
-      useSettingsStore.getState().update({
-        userMemory: { ...mem0, facts, updatedAt: Date.now() },
-        relationshipState: rel
+  if (!args.continuation) {
+    // R4: clear intimacy soft-no if user reopens or fact is stale
+    try {
+      const s0 = useSettingsStore.getState().settings
+      const mem0 = s0.userMemory || { facts: [] }
+      let facts = clearStaleIntimacyBoundary(mem0.facts || [], {
+        lastBoundaryAt: s0.relationshipState?.lastIntimacyProposalAt
       })
-    } else if (facts.length !== (mem0.facts || []).length) {
-      useSettingsStore.getState().update({
-        userMemory: { ...mem0, facts, updatedAt: Date.now() }
-      })
+      if (userReopenedIntimacy(userText || '')) {
+        facts = clearStaleIntimacyBoundary(facts, { force: true })
+        const rel = { ...(s0.relationshipState || {}), intimacyOpen: true, updatedAt: Date.now() }
+        useSettingsStore.getState().update({
+          userMemory: { ...mem0, facts, updatedAt: Date.now() },
+          relationshipState: rel
+        })
+      } else if (facts.length !== (mem0.facts || []).length) {
+        useSettingsStore.getState().update({
+          userMemory: { ...mem0, facts, updatedAt: Date.now() }
+        })
+      }
+    } catch {
+      /* R4 optional */
     }
-  } catch {
-    /* R4 optional */
   }
 
-  // I1–I3: intimacy scene phase + privileged first-time / scene notes (separate extractor)
-  void import('@core/conversation/intimacy-memory')
-    .then(({ applyIntimacyExtraction }) => {
-      const sI = useSettingsStore.getState().settings
-      let msgs: Array<{ role?: string; content?: string }> = []
-      try {
-        const { useChatStore } = require('@shared/lib/stores/chatStore') as typeof import('@shared/lib/stores/chatStore')
-        const active = useChatStore.getState().getActive?.()
-        msgs = (active?.messages || []).map((m: { role?: string; content?: string }) => ({
-          role: m.role,
-          content: String(m.content || '')
-        }))
-      } catch {
-        msgs = []
-      }
-      if (msgs.length < 4) return
-      const done = Boolean(
-        (sI.relationshipState as { firstIntimateSceneDone?: boolean } | undefined)
-          ?.firstIntimateSceneDone
-      )
-      const applied = applyIntimacyExtraction({
-        facts: sI.userMemory?.facts || [],
-        relationship: sI.relationshipState,
-        messages: msgs,
-        userName: (() => {
-          const p = (sI.userMemory as { preferredName?: string } | undefined)?.preferredName
-          if (p && !/^(tuyo|tuya|amor|cari[nñ]o)$/i.test(String(p).trim())) return p
-          return undefined
-        })(),
-        characterName: sI.character?.name,
-        forceFirst: !done && msgs.length >= 8
-      })
-      const prevPhase = (sI.relationshipState as { scenePhase?: string } | undefined)?.scenePhase
-      // S3: align scenePhase with live signals; user exit wins
-      let livePhase = applied.phase
-      let exitReason: string | undefined
-      try {
-        const im = require('@core/conversation/intimacy-memory') as typeof import('@core/conversation/intimacy-memory')
-        const recentTexts = msgs.map((m: { content?: string }) => String(m.content || ''))
-        const lastUser = [...msgs].reverse().find((m) => m.role === 'user')
-        const exit = im.detectIntimateSceneExit({
-          userText: lastUser?.content,
-          messages: msgs,
-          recentTexts
-        })
-        livePhase = im.resolveLiveIntimatePhase({
-          relationship: applied.relationship,
-          facts: applied.facts,
-          recentTexts,
-          userText: String(lastUser?.content || '')
-        })
-        // If user closed but resolver lagged, force aftercare
-        if (
-          exit.exit &&
-          (prevPhase === 'scene_active' || livePhase === 'scene_active' || prevPhase === 'open')
-        ) {
-          livePhase = 'aftercare'
-          exitReason = exit.reason
-        }
-      } catch {
-        /* */
-      }
-      const nowTs = Date.now()
-      const relOut = {
-        ...applied.relationship,
-        scenePhase: livePhase,
-        updatedAt: nowTs,
-        ...(livePhase === 'scene_active' || livePhase === 'aftercare'
-          ? { lastIntimateSceneAt: nowTs }
-          : {}),
-        ...(exitReason
-          ? { lastSceneExitAt: nowTs, lastSceneExitReason: exitReason }
-          : {})
-      }
-      // S3: persist phase transitions + refresh sticky while in scene (chip stays truthful)
-      const stickyRefresh =
-        livePhase === 'scene_active' || livePhase === 'aftercare'
-      if (
-        applied.wroteFirst ||
-        applied.wroteNote ||
-        applied.phase !== prevPhase ||
-        livePhase !== prevPhase ||
-        Boolean(exitReason) ||
-        stickyRefresh
-      ) {
-        useSettingsStore.getState().update({
-          userMemory: {
-            ...(sI.userMemory || { facts: [] }),
-            facts: applied.facts,
-            updatedAt: nowTs
-          },
-          relationshipState: relOut
-        })
-      }
-      if (applied.wroteFirst || applied.wroteNote) {
+  // I1–I3: intimacy extraction runs once after a complete canonical reply.
+  if (inputReplyComplete) {
+    void import('@core/conversation/intimacy-memory')
+      .then(({ applyIntimacyExtraction }) => {
+        const sI = useSettingsStore.getState().settings
+        let msgs: Array<{ role?: string; content?: string }> = []
         try {
-          const { useChatStore } = require('@shared/lib/stores/chatStore') as typeof import('@shared/lib/stores/chatStore')
-          const id = useChatStore.getState().activeId
-          if (id) useChatStore.getState().setPrivate?.(id, true)
+          const { useChatStore } =
+            require('@shared/lib/stores/chatStore') as typeof import('@shared/lib/stores/chatStore')
+          const active = useChatStore.getState().getActive?.()
+          msgs = (active?.messages || [])
+            .filter(
+              (m: { content?: string; meta?: { hideFromUi?: boolean } }) =>
+                m.meta?.hideFromUi !== true && !/^\[APP\]/i.test(String(m.content || ''))
+            )
+            .map((m: { role?: string; content?: string }) => ({
+              role: m.role,
+              content: String(m.content || '')
+            }))
+        } catch {
+          msgs = []
+        }
+        if (msgs.length < 4) return
+
+        const done = Boolean(
+          (sI.relationshipState as { firstIntimateSceneDone?: boolean } | undefined)
+            ?.firstIntimateSceneDone
+        )
+        const applied = applyIntimacyExtraction({
+          facts: sI.userMemory?.facts || [],
+          relationship: sI.relationshipState,
+          messages: msgs,
+          userName: (() => {
+            const p = (sI.userMemory as { preferredName?: string } | undefined)?.preferredName
+            if (p && !/^(tuyo|tuya|amor|cari[nñ]o)$/i.test(String(p).trim())) return p
+            return undefined
+          })(),
+          characterName: sI.character?.name,
+          forceFirst: !done && msgs.length >= 8
+        })
+        const prevPhase = (sI.relationshipState as { scenePhase?: string } | undefined)?.scenePhase
+        let livePhase = applied.phase
+        let exitReason: string | undefined
+        try {
+          const im =
+            require('@core/conversation/intimacy-memory') as typeof import('@core/conversation/intimacy-memory')
+          const recentTexts = msgs.map((m) => String(m.content || ''))
+          const lastUser = [...msgs].reverse().find((m) => m.role === 'user')
+          const exit = im.detectIntimateSceneExit({
+            userText: lastUser?.content,
+            messages: msgs,
+            recentTexts
+          })
+          livePhase = im.resolveLiveIntimatePhase({
+            relationship: applied.relationship,
+            facts: applied.facts,
+            recentTexts,
+            userText: String(lastUser?.content || '')
+          })
+          if (
+            exit.exit &&
+            (prevPhase === 'scene_active' || livePhase === 'scene_active' || prevPhase === 'open')
+          ) {
+            livePhase = 'aftercare'
+            exitReason = exit.reason
+          }
         } catch {
           /* */
         }
-      }
-      if (applied.wroteFirst) {
-        try {
-          const { applyGrowthMilestone } = require('@core/conversation/memory-growth') as typeof import('@core/conversation/memory-growth')
-          const { appendEpisode } = require('@core/conversation/memory-episodes') as typeof import('@core/conversation/memory-episodes')
-          const prevAm = useSettingsStore.getState().settings.assistantMemory
-          const nextAm = applyGrowthMilestone(prevAm, { type: 'first_intimacy' })
-          const conv = useChatStore.getState().conversations.find((c) => c.id === convId)
-          const epStore = appendEpisode(
-            (useSettingsStore.getState().settings as { memoryEpisodes?: import('@core/conversation/memory-episodes').EpisodeStore }).memoryEpisodes,
-            {
-              summary:
-                'Primera cercanía íntima compartida' +
-                (sI.character?.name ? ` con ${sI.character.name}` : '') +
-                '.',
-              tags: ['intimacy', 'first', 'hito'],
-              conversationId: convId,
-              conversationTitle: conv?.title
-            }
-          )
-          useSettingsStore.getState().update({
-            assistantMemory: nextAm,
-            memoryEpisodes: epStore
-          } as never)
-        } catch {
-          /* E2/E3 optional */
+
+        const nowTs = Date.now()
+        const relOut = {
+          ...applied.relationship,
+          scenePhase: livePhase,
+          updatedAt: nowTs,
+          ...(livePhase === 'scene_active' || livePhase === 'aftercare'
+            ? { lastIntimateSceneAt: nowTs }
+            : {}),
+          ...(exitReason
+            ? { lastSceneExitAt: nowTs, lastSceneExitReason: exitReason }
+            : {})
         }
-        void (async () => {
+        const stickyRefresh = livePhase === 'scene_active' || livePhase === 'aftercare'
+        if (
+          applied.wroteFirst ||
+          applied.wroteNote ||
+          applied.phase !== prevPhase ||
+          livePhase !== prevPhase ||
+          Boolean(exitReason) ||
+          stickyRefresh
+        ) {
+          useSettingsStore.getState().update({
+            userMemory: {
+              ...(sI.userMemory || { facts: [] }),
+              facts: applied.facts,
+              updatedAt: nowTs
+            },
+            relationshipState: relOut
+          })
+        }
+        if (applied.wroteFirst || applied.wroteNote) {
           try {
-            const firstLine = applied.facts.find((f) => String(f).startsWith('INTIMACY_FIRST:'))
-            const draft = firstLine
-              ? String(firstLine).replace(/^INTIMACY_FIRST:\s*/i, '')
-              : ''
-            if (draft.length < 40) return
-            const {
-              refineIntimacyFirstInApp,
-              commitIntimacyFirstNarrative
-            } = await import('./refineIntimacyFirst')
-            const refined = await refineIntimacyFirstInApp({
-              draft,
-              messages: msgs,
-              userName: (sI.userMemory as { userName?: string } | undefined)?.userName,
-              characterName: sI.character?.name
-            })
-            if (refined.source === 'llm' && refined.text) {
-              commitIntimacyFirstNarrative(refined.text)
-            }
+            const { useChatStore } =
+              require('@shared/lib/stores/chatStore') as typeof import('@shared/lib/stores/chatStore')
+            const id = useChatStore.getState().activeId
+            if (id) useChatStore.getState().setPrivate?.(id, true)
           } catch {
-            /* non-blocking */
+            /* */
           }
-        })()
-      }
-    })
-    .catch(() => null)
+        }
+        if (applied.wroteFirst) {
+          try {
+            const { applyGrowthMilestone } =
+              require('@core/conversation/memory-growth') as typeof import('@core/conversation/memory-growth')
+            const { appendEpisode } =
+              require('@core/conversation/memory-episodes') as typeof import('@core/conversation/memory-episodes')
+            const prevAm = useSettingsStore.getState().settings.assistantMemory
+            const nextAm = applyGrowthMilestone(prevAm, { type: 'first_intimacy' })
+            const conv = useChatStore.getState().conversations.find((c) => c.id === convId)
+            const epStore = appendEpisode(
+              (
+                useSettingsStore.getState().settings as {
+                  memoryEpisodes?: import('@core/conversation/memory-episodes').EpisodeStore
+                }
+              ).memoryEpisodes,
+              {
+                summary:
+                  'Primera cercanía íntima compartida' +
+                  (sI.character?.name ? ` con ${sI.character.name}` : '') +
+                  '.',
+                tags: ['intimacy', 'first', 'hito'],
+                conversationId: convId,
+                conversationTitle: conv?.title
+              }
+            )
+            useSettingsStore.getState().update({
+              assistantMemory: nextAm,
+              memoryEpisodes: epStore
+            } as never)
+          } catch {
+            /* E2/E3 optional */
+          }
+          void (async () => {
+            try {
+              const firstLine = applied.facts.find((f) => String(f).startsWith('INTIMACY_FIRST:'))
+              const draft = firstLine
+                ? String(firstLine).replace(/^INTIMACY_FIRST:\s*/i, '')
+                : ''
+              if (draft.length < 40) return
+              const {
+                refineIntimacyFirstInApp,
+                commitIntimacyFirstNarrative
+              } = await import('./refineIntimacyFirst')
+              const refined = await refineIntimacyFirstInApp({
+                draft,
+                messages: msgs,
+                userName: (sI.userMemory as { userName?: string } | undefined)?.userName,
+                characterName: sI.character?.name
+              })
+              if (refined.source === 'llm' && refined.text) {
+                commitIntimacyFirstNarrative(refined.text)
+              }
+            } catch {
+              /* non-blocking */
+            }
+          })()
+        }
+      })
+      .catch(() => null)
+  }
 
   console.warn('[kawaii-memory] finalize enter', {
     conv: convId.slice(0, 8),
@@ -420,10 +451,17 @@ export function finalizeCompletedAssistantReply(
     console.warn('[postReplyFinalize] display', e)
   }
 
-  try {
-    syncRelationshipFromTurn(userText, finalText || rawText)
-  } catch {
-    /* ignore */
+  const replyCompleteForMemory = isReplyCompleteForMemory(
+    memorySource || rawText || finalText,
+    { finishReason: args.finishReason, limited }
+  )
+
+  if (replyCompleteForMemory) {
+    try {
+      syncRelationshipFromTurn(userText, finalText || rawText)
+    } catch {
+      /* ignore */
+    }
   }
 
   // Companion: evolve relationship stage with real conversation turns
@@ -440,12 +478,14 @@ export function finalizeCompletedAssistantReply(
     } catch {
       /* tip */
     }
-    const nextRel = bumpTurns(s.relationshipState, 1)
-    if (
-      nextRel.turnsTogether !== s.relationshipState?.turnsTogether ||
-      nextRel.stage !== s.relationshipState?.stage
-    ) {
-      useSettingsStore.getState().update({ relationshipState: nextRel })
+    if (replyCompleteForMemory) {
+      const nextRel = bumpTurns(s.relationshipState, 1)
+      if (
+        nextRel.turnsTogether !== s.relationshipState?.turnsTogether ||
+        nextRel.stage !== s.relationshipState?.stage
+      ) {
+        useSettingsStore.getState().update({ relationshipState: nextRel })
+      }
     }
   } catch {
     /* ignore */
@@ -460,9 +500,12 @@ export function finalizeCompletedAssistantReply(
         ?.messages.find((m) => m.id === assistantId)?.content || ''
 
     const source = memorySource || rawText || storeTxt || finalText
-    if (source.length >= 8 && !args.limited) {
+    if (source.length >= 8 && replyCompleteForMemory) {
       const turnReceipt = createAssistantMemoryTurnReceipt(convId, assistantId)
-      const result = runAssistantMemoryCollector(source, { userText, turnReceipt: turnReceipt || undefined })
+      const result = runAssistantMemoryCollector(source, {
+        userText,
+        turnReceipt: turnReceipt || undefined
+      })
       memoryChanged = Boolean(result?.changed && result.persisted)
       console.warn('[postReplyFinalize] memory collection', {
         changed: Boolean(result?.changed),
@@ -474,7 +517,7 @@ export function finalizeCompletedAssistantReply(
     console.warn('[postReplyFinalize] memory', e)
   }
 
-  if (!args.limited) {
+  if (replyCompleteForMemory) {
     scheduleUserMemoryLlmReview({ convId, assistantId, userText })
   }
 
@@ -482,8 +525,10 @@ export function finalizeCompletedAssistantReply(
   try {
     const now = Date.now()
     const s = useSettingsStore.getState()
-    const uMood = extractUserMood(userText, now)
-    const aMood = extractAssistantMood(memorySource || finalText || rawText, now)
+    const uMood = args.continuation ? null : extractUserMood(userText, now)
+    const aMood = replyCompleteForMemory
+      ? extractAssistantMood(memorySource || finalText || rawText, now)
+      : null
     const patch: Record<string, unknown> = {}
     if (uMood) {
       patch.userMood = mergeMoodEntry(
@@ -513,7 +558,7 @@ export function finalizeCompletedAssistantReply(
   // E3 — live episode when user names book characters or asks to remember
   try {
     const ut = String(userText || '').trim()
-    if (ut.length >= 12) {
+    if (!args.continuation && ut.length >= 12) {
       const bookPerson = ut.match(
         /\b([A-ZÁÉÍÓÚÜÑ][a-záéíóúüñ]{2,24})\b[^.\n]{0,80}\b(?:libro|personaje|novela|escribo)\b/i
       ) || ut.match(
