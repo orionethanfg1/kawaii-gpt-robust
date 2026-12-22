@@ -16,6 +16,8 @@ describe('turn-file-nl X6', () => {
     expect(b).toMatch(/list_library/)
     expect(b).toMatch(/delete_file/)
     expect(b).toMatch(/APP_ACTION/)
+    expect(b).toMatch(/no lee contenido/)
+    expect(b).toMatch(/aprobación explícita/)
   })
 
   it('pure chat does not want file nl', () => {

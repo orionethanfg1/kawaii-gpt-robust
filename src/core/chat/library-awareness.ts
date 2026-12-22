@@ -9,6 +9,7 @@ export type LibraryItemLite = {
   kind: 'user' | 'context' | 'images' | 'wardrobe' | 'backups' | 'other' | string
   size?: number
   isImage?: boolean
+  isDirectory?: boolean
   /** From chat attachment index */
   fromChat?: boolean
 }
@@ -30,7 +31,7 @@ export function buildLibraryAwarenessBlock(
   const max = opts?.maxItems ?? 24
   const sorted = [...items].slice(0, max)
   const lines = sorted.map((it, i) => {
-    const kind = KIND_LABEL[it.kind] || it.kind
+    const kind = it.isDirectory ? 'carpeta administrada' : KIND_LABEL[it.kind] || it.kind
     const img = it.isImage ? ' · imagen' : ''
     const size =
       typeof it.size === 'number' && it.size > 0
@@ -40,7 +41,7 @@ export function buildLibraryAwarenessBlock(
   })
   return (
     '[BIBLIOTECA_LOCAL] Archivos disponibles en esta app (el usuario puede pedir leerlos, abrirlos o comentarlos). ' +
-    'Si pide uno por nombre, usa herramientas/lectura de documentos o indica la carpeta; no inventes contenido que no hayas leído.\n' +
+    'Si pide un archivo por nombre, usa herramientas/lectura de documentos o indica la carpeta; las carpetas se navegan con list_library y no implican lectura de contenido. No inventes contenido que no hayas leído.\n' +
     lines.join('\n') +
     (items.length > max ? `\n…y ${items.length - max} más en disco.` : '')
   )

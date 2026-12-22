@@ -1,3 +1,21 @@
+## 0.12.0-beta rev.kd
+
+- **Pruebas IPC de archivos:** cubren inventario/lectura acotados, rechazo de rutas externas, tickets exactos de movimiento y edición, uso único y rechazo si cambia el original.
+- **Runner de pruebas del sistema:** los checks consumidos por Ajustes se renombran de `*.test.ts` a `*.checks.ts`; siguen cargándose desde la UI, pero Vitest deja de descubrirlos como suites vacías.
+- **Smoke manual:** checklist actual para P0, continuación, plugins, B1-F, memoria e iniciativa; resultados anteriores quedan explícitamente como históricos.
+- **Roadmap/estado:** B1-F pasa de propuesto a implementación parcial con IPC automatizado; el smoke real de Electron sigue pendiente.
+
+## 0.12.0-beta rev.kc
+
+- **B1-F archivos (slice implementado; validación Electron pendiente):** `list_library` muestra las carpetas administradas y permite navegación de un nivel por llamada con paginación; la biblioteca UI puede entrar/subir carpetas.
+- **Límites y aprobación:** lectura de texto y mutaciones quedan confinadas a las carpetas administradas bajo `userData`. Las mutaciones muestran preview y no sobrescriben destinos existentes; las ediciones muestran el diff completo. Tickets de un solo uso, caducables y vinculados a operación, origen/destino/nombre, hash del contenido nuevo y hash del original revisado; `confirm:true` no autoriza escrituras.
+- **Seguridad de rutas:** `resolveCanonical` resuelve el ancestro existente más cercano para bloquear escapes por symlinks/junctions en segmentos intermedios que aún no existen.
+- **Pruebas/documentación:** pruebas de navegación/paginación, symlinks, frontera de rutas y tickets; pasos manuales añadidos a `docs/SMOKE-0.12.md`. Pendiente smoke real de Electron.
+
+## 0.12.0-beta rev.kb
+
+- **Documentación de archivos y plan:** se alinean el objetivo de producto, estado y diseño del agente con las capacidades verificadas. Se propone B1-F para estabilizar navegación, límites de carpetas y aprobación antes de ampliar las tools; sin cambios de comportamiento de archivo en esta revisión.
+
 ## 0.12.0-beta rev.ka
 
 - **Memoria + continuación:** no promover la respuesta del asistente, programar revisión LLM ni avanzar la relación mientras siga incompleta; al completarla, usar el texto fusionado y el turno visible original, nunca la instrucción interna `[APP]`.

@@ -151,16 +151,23 @@ export interface KawaiiAPI {
     error?: string
   }>
   filesReadChatBody: (conversationId: string) => Promise<{ ok: boolean; json?: string; error?: string }>
-  filesListLibrary: () => Promise<{
+  filesListLibrary: (options?: { path?: string; offset?: number; limit?: number }) => Promise<{
     ok: boolean
     items?: Array<{
       name: string
       path: string
-      kind: 'user' | 'context' | 'images' | 'other'
+      kind: 'user' | 'context' | 'images' | 'wardrobe' | 'backups'
       size: number
       mtimeMs: number
       isImage: boolean
+      isDirectory: boolean
+      exists: boolean
     }>
+    path?: string
+    offset?: number
+    limit?: number
+    nextOffset?: number
+    warnings?: string[]
     error?: string
   }>
   filesShowInFolder: (filePath: string) => Promise<{ ok: boolean; path?: string; error?: string }>
@@ -251,33 +258,41 @@ export interface KawaiiAPI {
     error?: string
   }>
   filesIssueMutationTicket: (payload: {
-    op?: string
+    op?: 'copy' | 'move' | 'rename' | 'trash' | 'write'
     path?: string
     dest?: string
     newName?: string
+    content?: string
+    sourceHash?: string
   }) => Promise<{ ok: boolean; ticket?: string; expiresAt?: number; error?: string }>
   filesMutatePath: (payload: {
     op: 'copy' | 'move' | 'rename' | 'trash'
     path: string
     dest?: string
     newName?: string
-    confirm?: boolean
     dryRun?: boolean
     ticket?: string
-  }) => Promise<{ ok: boolean; summary?: string; error?: string; dryRun?: boolean }>
+  }) => Promise<{ ok: boolean; summary?: string; error?: string; destPath?: string; dryRun?: boolean }>
   filesReadDataUrl: (filePath: string) => Promise<{ ok: boolean; dataUrl?: string; error?: string }>
   memoryWriteLogAppend: (entry: Record<string, unknown>) => Promise<{ ok: boolean; error?: string }>
   filesReadTextFileAllowed: (payload: {
     path: string
-    trustedRoots?: string[]
     maxChars?: number
-  }) => Promise<{ ok: boolean; text?: string; error?: string; path?: string }>
+  }) => Promise<{
+    ok: boolean
+    text?: string
+    error?: string
+    path?: string
+    totalChars?: number
+    truncated?: boolean
+    sourceHash?: string
+  }>
   filesWriteTextFileAllowed: (payload: {
     path: string
     content: string
-    confirm?: boolean
+    sourceHash?: string
     dryRun?: boolean
-    trustedRoots?: string[]
+    ticket?: string
   }) => Promise<{ ok: boolean; summary?: string; error?: string; dryRun?: boolean }>
   filesBackupWardrobeFile: (filePath: string) => Promise<{ ok: boolean; path?: string; error?: string }>
   filesToDataUrlFromWardrobeBackup: (originalPath: string) => Promise<{ ok: boolean; dataUrl?: string; path?: string; error?: string }>
@@ -855,7 +870,7 @@ const api: KawaiiAPI = {
   filesListChatBodies: () => ipcRenderer.invoke('files:listChatBodies'),
   filesReadChatBodyPath: (filePath) => ipcRenderer.invoke('files:readChatBodyPath', filePath),
   filesReadChatBody: (conversationId) => ipcRenderer.invoke('files:readChatBody', conversationId),
-  filesListLibrary: () => ipcRenderer.invoke('files:listLibrary'),
+  filesListLibrary: (options) => ipcRenderer.invoke('files:listLibrary', options),
   filesShowInFolder: (filePath: string) => ipcRenderer.invoke('files:showInFolder', filePath),
   filesEnsureDocExtract: (payload) =>
     ipcRenderer.invoke('files:ensureDocExtract', payload),

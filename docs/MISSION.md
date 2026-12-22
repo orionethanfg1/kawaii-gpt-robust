@@ -24,11 +24,11 @@ Ser una presencia digital local-first y persistente que, con permiso, conserva o
 | Capacidad | Estado | Notas |
 |-----------|--------|--------|
 | Conciencia de biblioteca / userData | Base implementada | Inventario y tools existen; verificar cada flujo y su límite de permisos en E2E |
-| Organizar / clasificar / mover / copiar / borrar archivos | Base implementada y acotada | Allowlist/tickets/audit; seguir probando rutas, symlinks, aprobación y cancelación |
+| Organizar / clasificar / mover / copiar / borrar archivos | **Base parcial; falta cerrar el contrato E2E** | `list_library` solo enumera el primer nivel de carpetas conocidas; navegación de subcarpetas, aprobación exacta y rutas elegidas por el usuario no están cerradas |
 | Agenda con app abierta/minimizada | Base local implementada | El contrato al salir/reiniciar debe definirse y probarse antes de prometer ejecución |
 | Click en notificación → foco chat | Parcial / por validar en build | Confirmar Windows empaquetado, reinicio y conversación correcta |
 | Comandos de host acotados | Planificado | Solo verbos seguros (abrir carpeta, lanzar app permitida); nunca shell libre al inicio |
-| Editar / resumir / corregir archivos | Parcial → ampliar | Docs en chat; tools de lectura/escritura bajo confirmación |
+| Editar / resumir / corregir archivos | Parcial; no ampliar antes de B1-F | La lectura tiene límites; `confirm:true` de una llamada no es por sí sola aprobación explícita. Definir y probar preview → aprobación humana exacta → escritura |
 
 Modelos tipo **Gemma 4** (tools + vision + reasoning) son el perfil objetivo para orquestar estas tools; la app sigue siendo el **harness** (límites, confirmaciones, un solo modelo en VRAM).
 

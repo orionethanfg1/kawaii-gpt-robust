@@ -264,6 +264,13 @@ export async function runActionsFromAssistantText(
 
   const approve = async (toolName: string, risk: string) => {
     if (risk === 'read' || risk === 'reversible') return true
+    if (
+      ['copy_file', 'move_file', 'rename_file', 'delete_file', 'apply_file_edit'].includes(
+        toolName
+      )
+    ) {
+      return true
+    }
     const reasons: Record<string, string> = {
       start_forge: 'iniciará Forge (RAM/VRAM/disco)',
       start_music: 'iniciará ACE / capa de música (VRAM/CPU)',

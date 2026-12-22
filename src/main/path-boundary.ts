@@ -3,7 +3,7 @@
  * Main process is the authority: prefix-safe, optional realpath, no soft allow.
  */
 
-import { normalize, resolve, sep, isAbsolute } from 'path'
+import { basename, dirname, normalize, resolve, sep } from 'path'
 import { existsSync, realpathSync, lstatSync } from 'fs'
 
 export type PathBoundaryResult =
@@ -48,17 +48,20 @@ export function resolveCanonical(filePath: string): string {
     if (existsSync(resolved)) {
       return realpathSync(resolved)
     }
-    // Destination may not exist: canonicalize parent
-    const parent = resolve(resolved, '..')
-    if (existsSync(parent)) {
-      const realParent = realpathSync(parent)
-      const base = resolved.slice(parent.length).replace(/^[/\\]+/, '')
-      return resolve(realParent, base)
+    // Resolve the nearest existing ancestor so missing destination segments
+    // cannot hide a symlink/junction that escapes the allowed root.
+    let ancestor = resolved
+    const suffix: string[] = []
+    while (!existsSync(ancestor)) {
+      const parent = dirname(ancestor)
+      if (parent === ancestor) break
+      suffix.unshift(basename(ancestor))
+      ancestor = parent
     }
+    return resolve(realpathSync(ancestor), ...suffix)
   } catch {
-    /* fall through to resolved */
+    return resolved
   }
-  return resolved
 }
 
 /**

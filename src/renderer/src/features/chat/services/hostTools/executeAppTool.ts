@@ -62,25 +62,30 @@ export async function executeAppTool(call: AppToolCall): Promise<{ ok: boolean; 
     }
     case 'list_library': {
       try {
-        const lib = await window.kawaii?.filesListLibrary?.()
-        const dirs = await window.kawaii?.filesListKnownDirs?.()
-        const items = Array.isArray(lib) ? lib : (lib as { items?: unknown[] })?.items || []
-        const dirLines = Array.isArray(dirs)
-          ? dirs
-              .slice(0, 16)
-              .map((d: { id?: string; label?: string; path?: string }) => `${d.label || d.id}: ${d.path}`)
-              .join(' · ')
-          : ''
-        const sample = (items as Array<{ name?: string; path?: string; kind?: string }>)
-          .slice(0, 24)
-          .map((it) => `${it.kind || 'file'}:${it.name || it.path}`)
+        const path = String(call.args?.path || call.args?.folderPath || '').trim() || undefined
+        const offset = call.args?.offset === undefined ? 0 : Number(call.args.offset)
+        const limit = call.args?.limit === undefined ? 40 : Number(call.args.limit)
+        if (!Number.isInteger(offset) || offset < 0 || offset > 50_000) {
+          return { ok: false, summary: 'offset debe ser entero entre 0 y 50000' }
+        }
+        if (!Number.isInteger(limit) || limit < 1 || limit > 40) {
+          return { ok: false, summary: 'limit debe ser entero entre 1 y 40 en chat' }
+        }
+        const lib = await window.kawaii?.filesListLibrary?.({ path, offset, limit })
+        if (!lib?.ok) return { ok: false, summary: lib?.error || 'No se pudo listar la biblioteca' }
+        const items = lib.items || []
+        const sample = items
+          .map((it) => `${it.isDirectory ? 'carpeta' : it.kind}${it.exists ? '' : ' (vacía)'}: ${it.name} [${it.path}]`)
           .join(' · ')
         return {
           ok: true,
           summary:
-            `Biblioteca: ${(items as unknown[]).length} ítem(s)` +
-            (dirLines ? ` || dirs: ${dirLines}` : '') +
-            (sample ? ` || muestra: ${sample}` : ' || (vacía o no listable)')
+            `Biblioteca ${lib.path ? `en ${lib.path}` : '(carpetas administradas)'}: ${items.length} elemento(s)` +
+            (sample ? ` || ${sample}` : ' || carpeta vacía') +
+            (lib.nextOffset !== undefined
+              ? ` || hay más: vuelve a list_library con ${lib.path ? `path=${lib.path} y ` : ''}offset=${lib.nextOffset}`
+              : '') +
+            (lib.warnings?.length ? ` || advertencias: ${lib.warnings.join('; ')}` : '')
         }
       } catch (e) {
         return { ok: false, summary: e instanceof Error ? e.message : String(e) }
@@ -176,8 +181,6 @@ export async function executeAppTool(call: AppToolCall): Promise<{ ok: boolean; 
       const fp = String(call.args?.path || call.args?.filePath || '').trim()
       if (!fp) return { ok: false, summary: 'Falta path' }
       const dryRun = Boolean(call.args?.dryRun)
-      const trustedRoots =
-        (s.settings as { trustedFileRoots?: string[] }).trustedFileRoots || []
       const op =
         call.tool === 'copy_file'
           ? 'copy'
@@ -195,20 +198,29 @@ export async function executeAppTool(call: AppToolCall): Promise<{ ok: boolean; 
             path: fp,
             dest,
             newName,
-            dryRun: true,
-            trustedRoots
+            dryRun: true
           })
           if (!r?.ok) {
             return { ok: false, summary: r?.error || 'dry-run denegado' }
           }
           return { ok: true, summary: r.summary || '[dry-run] ok' }
         }
-        // UI approval then main-issued ticket (confirm:true alone is not enough)
+        const preview = await window.kawaii?.filesMutatePath?.({
+          op,
+          path: fp,
+          dest,
+          newName,
+          dryRun: true
+        })
+        if (!preview?.ok) {
+          return { ok: false, summary: preview?.error || 'No se pudo preparar la vista previa' }
+        }
+        const approvedDest = preview.destPath || dest
         try {
           const { useAgentApprovalStore } = await import(
             '@shared/lib/stores/agentApprovalStore'
           )
-          const reason = `${op} → ${fp}${dest ? ' ⇒ ' + dest : ''}${newName ? ' como ' + newName : ''}`
+          const reason = preview.summary || `${op} → ${fp}${dest ? ' ⇒ ' + dest : ''}${newName ? ' como ' + newName : ''}`
           const approved = await useAgentApprovalStore.getState().request(call.tool, reason)
           if (!approved) {
             return { ok: false, summary: 'Usuario rechazó la mutación de archivo' }
@@ -219,7 +231,7 @@ export async function executeAppTool(call: AppToolCall): Promise<{ ok: boolean; 
         const ticketRes = await window.kawaii?.filesIssueMutationTicket?.({
           op,
           path: fp,
-          dest,
+          dest: approvedDest,
           newName
         })
         if (!ticketRes?.ok || !ticketRes.ticket) {
@@ -231,10 +243,9 @@ export async function executeAppTool(call: AppToolCall): Promise<{ ok: boolean; 
         const r = await window.kawaii?.filesMutatePath?.({
           op,
           path: fp,
-          dest,
+          dest: approvedDest,
           newName,
-          ticket: ticketRes.ticket,
-          trustedRoots
+          ticket: ticketRes.ticket
         })
         if (!r?.ok) {
           return {
@@ -253,18 +264,15 @@ export async function executeAppTool(call: AppToolCall): Promise<{ ok: boolean; 
       const fp = String(call.args?.path || call.args?.filePath || '').trim()
       if (!fp) return { ok: false, summary: 'Falta path' }
       try {
-        const trustedRoots =
-          (s.settings as { trustedFileRoots?: string[] }).trustedFileRoots || []
         const r = await window.kawaii?.filesReadTextFileAllowed?.({
           path: fp,
-          trustedRoots,
           maxChars: Number(call.args?.maxChars) || 80_000
         })
         if (!r?.ok) return { ok: false, summary: r?.error || 'No se pudo leer' }
         const text = String(r.text || '')
         return {
           ok: true,
-          summary: `Leído «${fp.split(/[/\\]/).pop()}» (${text.length} chars):\n${text.slice(0, 2500)}${text.length > 2500 ? '\n…' : ''}`
+          summary: `Leído «${fp.split(/[/\\]/).pop()}» (${text.length} chars${r.truncated ? ` de ${r.totalChars} — contenido truncado` : ''}):\n${text.slice(0, 2500)}${text.length > 2500 ? '\n…' : ''}`
         }
       } catch (e) {
         return { ok: false, summary: e instanceof Error ? e.message : String(e) }
@@ -276,17 +284,16 @@ export async function executeAppTool(call: AppToolCall): Promise<{ ok: boolean; 
       if (!fp) return { ok: false, summary: 'Falta path' }
       if (!newContent) return { ok: false, summary: 'Falta content (texto nuevo completo)' }
       try {
-        const trustedRoots =
-          (s.settings as { trustedFileRoots?: string[] }).trustedFileRoots || []
-        const r = await window.kawaii?.filesReadTextFileAllowed?.({ path: fp, trustedRoots })
+        const r = await window.kawaii?.filesReadTextFileAllowed?.({ path: fp, maxChars: 400_000 })
         if (!r?.ok) return { ok: false, summary: r?.error || 'No se pudo leer para diff' }
+        if (r.truncated) return { ok: false, summary: 'El archivo excede el límite para comparar de forma segura.' }
         const { unifiedDiff } = await import('@core/files/text-diff')
         const label = fp.split(/[/\\]/).pop() || 'file'
         const diff = unifiedDiff(String(r.text || ''), newContent, label)
         return {
           ok: true,
           summary:
-            `Propuesta de edición para «${label}» (revisa el diff; aplica con apply_file_edit + confirm:true):\n` +
+            `Propuesta de edición para «${label}» (revisa el diff; para aplicarla pide confirmación explícita y aprueba el diff en la UI):\n` +
             diff.slice(0, 3500)
         }
       } catch (e) {
@@ -299,19 +306,52 @@ export async function executeAppTool(call: AppToolCall): Promise<{ ok: boolean; 
       if (!fp) return { ok: false, summary: 'Falta path' }
       if (!newContent) return { ok: false, summary: 'Falta content' }
       const dryRun = Boolean(call.args?.dryRun)
-      const confirm = Boolean(call.args?.confirm) || dryRun
       try {
-        const trustedRoots =
-          (s.settings as { trustedFileRoots?: string[] }).trustedFileRoots || []
-        const r = await window.kawaii?.filesWriteTextFileAllowed?.({
+        if (dryRun) {
+          const preview = await window.kawaii?.filesWriteTextFileAllowed?.({
+            path: fp,
+            content: newContent,
+            dryRun: true
+          })
+          if (!preview?.ok) return { ok: false, summary: preview?.error || 'No se pudo preparar la edición' }
+          return { ok: true, summary: preview.summary || '[dry-run] ok' }
+        }
+        const current = await window.kawaii?.filesReadTextFileAllowed?.({ path: fp, maxChars: 400_000 })
+        if (!current?.ok) return { ok: false, summary: current?.error || 'No se pudo leer para revisar el diff' }
+        if (current.truncated) return { ok: false, summary: 'El archivo excede el límite para revisar la edición de forma segura.' }
+        if (!current.sourceHash) return { ok: false, summary: 'No se pudo verificar el estado original del archivo.' }
+        const { unifiedDiff } = await import('@core/files/text-diff')
+        const label = fp.split(/[/\\]/).pop() || 'file'
+        const diff = unifiedDiff(String(current.text || ''), newContent, label)
+        if (diff.length > 20_000) {
+          return { ok: false, summary: 'La edición supera el límite de revisión visual (20 KB); divídela en cambios más pequeños.' }
+        }
+        let approved = false
+        try {
+          const { useAgentApprovalStore } = await import('@shared/lib/stores/agentApprovalStore')
+          approved = await useAgentApprovalStore
+            .getState()
+            .request(call.tool, `Aplicar cambios en ${fp}\n\n${diff}`)
+        } catch {
+          return { ok: false, summary: 'No hay UI de aprobación disponible' }
+        }
+        if (!approved) return { ok: false, summary: 'Usuario rechazó la edición de archivo' }
+        const ticketRes = await window.kawaii?.filesIssueMutationTicket?.({
+          op: 'write',
           path: fp,
           content: newContent,
-          confirm,
-          dryRun,
-          trustedRoots
+          sourceHash: current.sourceHash
         })
-        if (!r?.ok) return { ok: false, summary: r?.error || 'No se pudo escribir' }
-        return { ok: true, summary: r.summary || 'ok' }
+        if (!ticketRes?.ok || !ticketRes.ticket) {
+          return { ok: false, summary: ticketRes?.error || 'No se pudo emitir ticket de edición' }
+        }
+        const result = await window.kawaii?.filesWriteTextFileAllowed?.({
+          path: fp,
+          content: newContent,
+          ticket: ticketRes.ticket
+        })
+        if (!result?.ok) return { ok: false, summary: result?.error || 'No se pudo escribir' }
+        return { ok: true, summary: result.summary || 'ok' }
       } catch (e) {
         return { ok: false, summary: e instanceof Error ? e.message : String(e) }
       }

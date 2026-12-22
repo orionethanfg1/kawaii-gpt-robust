@@ -3,9 +3,9 @@
 | Campo | Valor |
 |-------|--------|
 | Versión | **0.12.0-beta** |
-| Revisión | **rev.ka** |
+| Revisión | **rev.kd** |
 | Fuente de verdad del objetivo persistente | `docs/PERSISTENT-JARVIS-ROADMAP.md` |
-| Fecha de esta nota | 2026-12-21 |
+| Fecha de esta nota | 2026-12-22 |
 
 ## Gates memoria (M)
 
@@ -32,6 +32,19 @@
 | B1.1+ fakes/E2E regresión | Abierto (fallos baseline conversation conocidos) |
 | T conciencia temporal/clima | **Cerrado parcial→T3 (rev.jv session durable)** |
 | A actividades (ajedrez/aventura/resumen) | Planificado (no implementado) |
+| Archivos / harness | **B1-F implementado parcialmente (rev.kd); validación Electron abierta**. `list_library` enumera raíces gestionadas y navega/pagina un nivel a la vez; lectura limitada solo a petición; mutación y edición requieren preview/aprobación UI y ticket exacto de un uso. Las pruebas IPC focalizadas pasan. Sin raíces externas ni shell |
+
+## B1-F — estabilización de archivos
+
+Antes de ampliar iniciativa o dar acceso a carpetas externas, cerrar el recorrido de archivos en las carpetas que Kawaii ya administra:
+
+1. **Implementado:** inventario de raíces administradas y navegación/paginación acotada a un nivel por solicitud; no recorre ni lee contenidos automáticamente.
+2. **Implementado:** lectura de texto bajo petición, con límite; `read_text_file` devuelve un fragmento acotado al modelo.
+3. **Implementado:** mutaciones limitadas a archivos regulares en carpetas administradas, sin sobrescritura y con preview.
+4. **Implementado:** edición con diff completo visible; tickets de un solo uso y caducables ligados a operación, path, destino/nombre, hash del contenido nuevo y hash del archivo original revisado. `confirm:true` no es consentimiento.
+5. **Pruebas focalizadas:** cubren navegación/paginación, rechazo de rutas externas, symlinks/junctions, correspondencia/expiración/uso único de tickets y el IPC de lectura/listado/mutación/edición. La prueba IPC también verifica destino alterado, replay, fuente editada y que `confirm:true` no autoriza. **Pendiente:** errores de disco y smoke E2E Electron siguiendo [SMOKE-0.12.md](./SMOKE-0.12.md).
+
+**No incluye:** acceso genérico al disco, shell libre ni activar `trustedFileRoots` externamente. La expansión a carpetas elegidas por el usuario requiere un bloque separado con selector nativo, permisos revocables y persistencia de consentimiento.
 
 ## Documentación canónica
 
@@ -39,6 +52,13 @@
 - Changelog de revisiones: `CHANGELOG.md`
 - Misión producto: `docs/MISSION.md`
 
-Planes históricos de memoria/estabilización anteriores a M0–M3 quedan **superseded** por el roadmap persistente.
+Los snapshots y notas de estado históricos anteriores a rev.kb se conservan como evidencia cronológica; para el estado actual se usa esta tabla y el encabezado vigente del roadmap.
 
-La suite automatizada cubre ahora la elegibilidad de memoria para respuestas incompletas/completadas y la selección del mensaje visible original en una continuación. Sigue pendiente validar el recorrido real en Electron con límite de tokens bajo y revisión del estado de memoria tras reinicio.
+La suite automatizada cubre ahora la elegibilidad de memoria para respuestas incompletas/completadas y la selección del mensaje visible original en una continuación. Sigue pendiente validar el recorrido real de memoria en Electron con límite de tokens bajo y revisión del estado tras reinicio.
+
+## Suite automatizada — revisión 0.12.0-beta
+
+- Los once checks de sistema antes llamados `*.test.ts` ahora usan `*.checks.ts`; siguen cargándose desde Ajustes, pero Vitest ya no los interpreta como suites vacías.
+- Suite completa tras el cambio: **695 tests aprobados, 36 fallidos**; **139 archivos pasan y 22 fallan** (161 archivos). Desaparecieron los 11 errores de descubrimiento sin modificar la cantidad de fallos funcionales.
+- Los 36 fallos abarcan orquestador, autocorrección/prompts, lectura y continuación documental, memoria/contexto, iniciativa, intimidad, proveedor/modelos, telemetría/búsqueda web e identidad de imagen. Requieren triage independiente; no se ocultan ni se declaran como aprobados.
+- `npm run build` pasa. `npm run typecheck` sigue fallando por deuda de tipos en varias áreas; no se declara un typecheck global limpio. El gate inmediato es build + pruebas focalizadas; B1-F aún requiere smoke Electron manual.

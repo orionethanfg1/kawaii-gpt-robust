@@ -12,7 +12,10 @@ export function AgentApprovalBanner() {
         <ShieldAlert className="h-5 w-5 shrink-0 text-amber-700" aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="font-semibold">El agente necesita tu aprobación</p>
-          <p className="truncate text-xs">{pending.tool}: {pending.reason}</p>
+          <p className="mb-1 text-xs font-medium">{pending.tool}</p>
+          <div className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded bg-amber-100/70 p-2 text-xs">
+            {pending.reason}
+          </div>
         </div>
         <button
           type="button"

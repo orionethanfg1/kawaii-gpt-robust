@@ -1,16 +1,19 @@
 # Plan canónico: Kawaii persistente, Jarvis y companion
 
 **Estado:** plan de producto e implementación secuencial; no significa que la arquitectura objetivo esté implementada.
-**Fecha de revisión:** 2026-11-09
+**Fecha de revisión:** 2026-12-22
 **Baseline documental original:** `9dd8b61` (`v0.12.0-beta`, rev.hx); sustituido por la ejecución B0 indicada abajo.
 **Baseline de ejecución B0:** `ce4374b7c25f83bf92a49e1d06bed3362ecacee8` (`v0.12.0-beta`), Windows 11 Pro build 26300, Node `v24.19.0`, npm `12.0.2`; árbol de trabajo limpio al iniciar.
 **Fuente de verdad para el objetivo persistente:** este documento. El código y las pruebas actuales mandan sobre cualquier estado aspiracional de otros documentos.
 
-**Estado vigente (2026-12-21, rev.ka):**
+**Estado vigente (2026-12-22, rev.kd):**
 - M0–M3 mantienen los estados detallados en [STATUS.md](./STATUS.md); M4 sigue abierto y M1 aún requiere E2E real con reinicio.
 - C1–C4 están integrados en el flujo actual. La continuación conserva la burbuja y el ID del asistente; rev.ka añade un gate para diferir memoria/estado relacional hasta tener el texto completo y usa el mensaje visible original del usuario, no la instrucción interna `[APP]`.
 - C5 requiere validar el aislamiento documental de extremo a extremo; C6 requiere smoke manual con límite de tokens bajo.
 - `ImageGenPanel` queda aislado de actualizaciones ajenas de chat/settings mediante selectores Zustand acotados.
+- **Archivos (B1-F, rev.kd):** navegación de un nivel por solicitud con paginación, solo en raíces administradas bajo `userData`; lectura explícita y limitada; mutaciones con preview/aprobación, y edición con diff completo y ticket ligado a hashes. Las pruebas unitarias e IPC focalizadas pasan; falta smoke E2E Electron y probar errores de disco. No incluye `trustedFileRoots`, acceso genérico al disco ni shell. Ver [STATUS.md](./STATUS.md), [JARVIS-AGENT.md](./JARVIS-AGENT.md) y [SMOKE-0.12.md](./SMOKE-0.12.md).
+
+Las entradas fechadas de ejecución que siguen son evidencia histórica y pueden reflejar estados superados. Para decidir qué está vigente, prevalecen este bloque, [STATUS.md](./STATUS.md) y el código/tests del checkout actual.
 
 **Actualización de estado (2026-12-14, rev.js):**
 **Actualización de estado (2026-12-17, rev.jv):**
@@ -318,6 +321,27 @@ Se aplicó una primera pasada secuencial de contención y lógica; **M0–M4 no 
 - Mantener por separado fallos preexistentes y regresiones nuevas mediante comparación contra el baseline de B0.
 
 **Gate:** build y tests del área pasan; E2E esencial no está omitido; fallos conocidos tienen dueño/issue y no se ocultan con `|| true`, skips silenciosos o expectativas debilitadas.
+
+#### B1-F — Slice de archivos en carpetas administradas (implementación parcial; rev.kd)
+
+**Estado:** navegación, lectura bajo petición y mutaciones con aprobación en carpetas administradas ya están implementadas. Las pruebas unitarias e IPC focalizadas pasan; la validación real de Electron continúa abierta.
+
+**Razón:** el objetivo de producto ya promete acciones de archivo consentidas, pero los documentos describían como terminados inventario, permisos y edición sin reflejar que la biblioteca es plana y que los contratos UI↔IPC no son equivalentes.
+
+**Alcance inicial:** solo carpetas administradas por Kawaii bajo `userData`. Crear una navegación acotada y paginable para subcarpetas; no recorrer el disco completo. La app muestra metadatos primero y solo lee un documento si el usuario lo pide, respetando topes de tamaño/contexto. Operaciones de escritura, mover, copiar, renombrar y papelera deben mostrar un preview y requerir aprobación humana de la acción exacta. La autorización se valida en main y se invalida si cambian operación, origen o destino.
+
+**Hallazgos que motivaron el slice (confirmados en el checkout rev.ka; corregidos en esta implementación):**
+- `files:listLibrary` enumera solo entradas del primer nivel de siete subdirectorios y recorta cantidad; no ofrece navegación recursiva ni paginación.
+- `trustedFileRoots` está en el esquema y se reenvía desde renderer para algunas operaciones, pero no tiene flujo visible de selección/revocación. La emisión del ticket de mutación solo acepta `userData`, por lo que las raíces externas no completan el flujo.
+- El ticket de mutación guarda `dest`, pero `consumeMutationTicket` no lo compara; la aprobación no queda ligada al destino real.
+- `apply_file_edit` traduce un argumento `confirm:true` a la confirmación IPC; esa bandera aportada en el flujo de tool no constituye por sí misma aprobación humana en UI.
+- Las pruebas encontradas entonces solo cubrían helpers de frontera de ruta; ahora `files-ipc.test.ts` verifica listado/lectura acotados, rechazo de rutas externas, destino exacto, uso único del ticket, rechazo de fuente modificada y rechazo de `confirm:true` como autorización.
+
+**Fuera de alcance:** carpetas externas arbitrarias, shell, recursión ilimitada y lectura automática de documentos. Un bloque futuro puede añadir carpetas elegidas con selector nativo, consentimiento revocable y política de acceso separada.
+
+**Gate de salida:** pruebas unitarias para path traversal, sibling-prefix, symlink/junction, canonicalización y expiración de ticket; IPC para destino/operación exactos, uso único y fuente editada; aprobación/rechazo/cancelación, no sobrescritura, errores de disco y smoke E2E Electron. El build debe pasar y los nuevos diagnósticos de tipo de los módulos cambiados deben ser cero; typecheck global se reporta contra baseline, no se oculta. La guía actual es [SMOKE-0.12.md](./SMOKE-0.12.md).
+
+**Siguiente paso:** ejecutar el smoke de Electron con archivos sintéticos, completar cualquier caso `FAIL` y registrar evidencia. Después, separar del baseline los 36 fallos de assertions de la suite completa antes de ampliar B2/M4.
 
 ### B2 — Modelo de estado, migraciones y persistencia durable
 

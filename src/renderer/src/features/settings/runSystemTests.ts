@@ -920,7 +920,7 @@ export async function runSystemTests(opts?: {
 
   // ——— Fase 0 Auto / fingerprint / echo (P0) ———
   try {
-    const { runPhase0PureChecks } = await import('@core/routing/phase0-auto.test')
+    const { runPhase0PureChecks } = await import('@core/routing/phase0-auto.checks')
     for (const c of runPhase0PureChecks()) {
       checks.push({
         id: c.id,
@@ -929,7 +929,7 @@ export async function runSystemTests(opts?: {
         title: `Fase0: ${c.id.replace(/^phase0-/, '')}`,
         status: c.ok ? 'pass' : 'fail',
         detail: c.detail,
-        fixHint: c.ok ? undefined : 'src/core/routing/phase0-auto.test.ts + discover-local fingerprint'
+        fixHint: c.ok ? undefined : 'src/core/routing/phase0-auto.checks.ts + discover-local fingerprint'
       })
     }
   } catch (e) {
@@ -940,13 +940,13 @@ export async function runSystemTests(opts?: {
       title: 'Fase0 pure checks load',
       status: 'fail',
       detail: e instanceof Error ? e.message : String(e),
-      fixHint: '@core/routing/phase0-auto.test'
+      fixHint: '@core/routing/phase0-auto.checks'
     })
   }
 
   // ——— Fase 1 router precedence / sticky (P0) ———
   try {
-    const { runPhase1PureChecks } = await import('@core/routing/phase1-router.test')
+    const { runPhase1PureChecks } = await import('@core/routing/phase1-router.checks')
     for (const c of runPhase1PureChecks()) {
       checks.push({
         id: c.id,
@@ -966,13 +966,13 @@ export async function runSystemTests(opts?: {
       title: 'Fase1 pure checks load',
       status: 'fail',
       detail: e instanceof Error ? e.message : String(e),
-      fixHint: '@core/routing/phase1-router.test'
+      fixHint: '@core/routing/phase1-router.checks'
     })
   }
 
   // ——— Fase 2 catalog (P0) ———
   try {
-    const { runPhase2PureChecks } = await import('@core/routing/phase2-catalog.test')
+    const { runPhase2PureChecks } = await import('@core/routing/phase2-catalog.checks')
     for (const c of runPhase2PureChecks()) {
       checks.push({
         id: c.id,
@@ -997,7 +997,7 @@ export async function runSystemTests(opts?: {
 
   // ——— Fase 3 documentos (P0) ———
   try {
-    const { runPhase3PureChecks } = await import('@core/chat/phase3-docs.test')
+    const { runPhase3PureChecks } = await import('@core/chat/phase3-docs.checks')
     for (const c of runPhase3PureChecks()) {
       checks.push({
         id: c.id,
@@ -1022,7 +1022,7 @@ export async function runSystemTests(opts?: {
 
   // ——— Fase 4 runtime / persist (P0) ———
   try {
-    const { runPhase4PureChecks } = await import('@core/providers/phase4-runtime.test')
+    const { runPhase4PureChecks } = await import('@core/providers/phase4-runtime.checks')
     for (const c of runPhase4PureChecks()) {
       checks.push({
         id: c.id,
@@ -1047,7 +1047,7 @@ export async function runSystemTests(opts?: {
 
   // ——— Fase 5 companion (P0) ———
   try {
-    const { runPhase5PureChecks } = await import('@core/image/phase5-companion.test')
+    const { runPhase5PureChecks } = await import('@core/image/phase5-companion.checks')
     for (const c of runPhase5PureChecks()) {
       checks.push({
         id: c.id,
@@ -1072,7 +1072,7 @@ export async function runSystemTests(opts?: {
 
   // ——— Fase 6 image job UX (P0) ———
   try {
-    const { runPhase6PureChecks } = await import('@core/image/phase6-job-ux.test')
+    const { runPhase6PureChecks } = await import('@core/image/phase6-job-ux.checks')
     for (const c of runPhase6PureChecks()) {
       checks.push({
         id: c.id,
@@ -1097,7 +1097,7 @@ export async function runSystemTests(opts?: {
 
   // ——— Phase 7 library + disk spill (P0) ———
   try {
-    const { runPhase7PureChecks } = await import('@core/chat/phase7-library-disk.test')
+    const { runPhase7PureChecks } = await import('@core/chat/phase7-library-disk.checks')
     for (const c of runPhase7PureChecks()) {
       checks.push({
         id: c.id,
@@ -1122,7 +1122,7 @@ export async function runSystemTests(opts?: {
 
   // ——— Phase 8 STT (P0) ———
   try {
-    const { runPhase8PureChecks } = await import('@core/voice/phase8-stt.test')
+    const { runPhase8PureChecks } = await import('@core/voice/phase8-stt.checks')
     for (const c of runPhase8PureChecks()) {
       checks.push({
         id: c.id,
@@ -1147,7 +1147,7 @@ export async function runSystemTests(opts?: {
 
   // ——— Phase 9 UTF-16 + LMS single resident surface ———
   try {
-    const { runPhase9PureChecks } = await import('@core/chat/phase9-utf16-lms.test')
+    const { runPhase9PureChecks } = await import('@core/chat/phase9-utf16-lms.checks')
     for (const c of runPhase9PureChecks()) {
       checks.push({
         id: c.id,
@@ -1225,7 +1225,7 @@ export async function runSystemTests(opts?: {
   }
 
   try {
-    const { runMarkdownNormalizeChecks } = await import('@core/chat/normalize-markdown.test')
+    const { runMarkdownNormalizeChecks } = await import('@core/chat/normalize-markdown.checks')
     for (const c of runMarkdownNormalizeChecks()) {
       checks.push({
         id: c.id,

@@ -192,7 +192,8 @@ Una sola acción:
 {"tool":"NOMBRE","args":{}}
 <<<END_APP_ACTION>>>
 
-Mutación (solo userData; dryRun o confirm + aprobación UI): copy_file, move_file, rename_file, delete_file (papelera).
+Archivos: list_library sin args muestra las carpetas administradas; {path, offset, limit} navega un solo nivel y pagina. No lee contenidos ni recorre carpetas automáticamente. read_text_file lee solo bajo petición y con límite.
+Mutación: copy_file, move_file, rename_file y delete_file (papelera) requieren aprobación UI para la ruta exacta. apply_file_edit presenta el diff completo y también requiere aprobación UI; confirm:true nunca cuenta como consentimiento.
 Lectura: get_app_status, health_forge, check_local_runtime, list_installed_models, list_models, recommend_model, auto_route_model, list_download_jobs, run_diagnosis, list_library, describe_file, classify_file, copy_file, move_file, rename_file, delete_file, read_text_file, propose_file_edit, apply_file_edit, show_in_folder, open_external_url
 Acción: start_forge, stop_forge, health_forge, scan_local_models, list_model_scores, assess_image_stack, probe_forge, check_faceid, ensure_faceid, ensure_controlnet, preview_scene, clean_diagnostics_exports, start_music, stop_music, start_ollama, voice_ensure, set_provider_mode, set_local_model, set_image_mode, set_ui_mode, download_model, resume_download, pause_download, cancel_download, delete_model, open_settings_hint, clear_app_logs, list_app_logs, rename_conversation, run_chat_self_check, list_host_commands, recover_settings
 clear_app_logs modes: soft | hard | smart (tests/logs obsoletos, conserva settings) | tests | all

@@ -3,8 +3,12 @@
  */
 import { ipcMain, shell, app, dialog } from 'electron'
 import { join, resolve as pathResolve, normalize as pathNormalize, dirname as pathDirname, basename as pathBasename } from 'path'
-import { existsSync } from 'fs'
-import { assertPathAllowed } from '../path-boundary'
+import { createHash } from 'node:crypto'
+import { existsSync, lstatSync } from 'fs'
+import { assertPathAllowed, isSymlinkOrJunction, normalizeForCompare } from '../path-boundary'
+import { listManagedLibrary, resolveManagedLibraryPath } from '../file-library'
+import { FileMutationTicketStore, type FileMutationClaims } from '../file-mutation-ticket'
+import { copyFileWithoutOverwrite, moveFileWithoutOverwrite } from '../file-operations'
 import { mkdir, writeFile, readdir, unlink, readFile } from 'fs/promises'
 
 
@@ -84,7 +88,14 @@ ipcMain.handle(
   async (
     _e,
     filePath?: string
-  ): Promise<{ ok: boolean; text?: string; error?: string; path?: string }> => {
+  ): Promise<{
+    ok: boolean
+    text?: string
+    error?: string
+    path?: string
+    totalChars?: number
+    truncated?: boolean
+  }> => {
     try {
       const fp = String(filePath || '').trim()
       if (!fp || !existsSync(fp)) {
@@ -837,72 +848,12 @@ ipcMain.handle(
 /** Library inventory for UI + LLM awareness */
 ipcMain.handle(
   'files:listLibrary',
-  async (): Promise<{
-    ok: boolean
-    items?: Array<{
-      name: string
-      path: string
-      kind: 'user' | 'context' | 'images' | 'wardrobe' | 'backups' | 'other'
-      size: number
-      mtimeMs: number
-      isImage: boolean
-    }>
-    error?: string
-  }> => {
+  async (
+    _e,
+    options?: { path?: string; offset?: number; limit?: number }
+  ) => {
     try {
-      const { readdir, stat } = await import('fs/promises')
-      const ud = app.getPath('userData')
-      const roots: Array<{
-        sub: string
-        kind: 'user' | 'context' | 'images' | 'wardrobe' | 'backups' | 'other'
-      }> = [
-        { sub: 'user-uploads', kind: 'user' },
-        { sub: 'chat-attachments', kind: 'user' },
-        { sub: 'app-context', kind: 'context' },
-        { sub: 'images', kind: 'images' },
-        { sub: 'generated-images', kind: 'images' },
-        { sub: 'wardrobe', kind: 'wardrobe' },
-        { sub: 'backups', kind: 'backups' }
-      ]
-      const items: Array<{
-        name: string
-        path: string
-        kind: 'user' | 'context' | 'images' | 'wardrobe' | 'backups' | 'other'
-        size: number
-        mtimeMs: number
-        isImage: boolean
-      }> = []
-      for (const r of roots) {
-        const dir = join(ud, r.sub)
-        if (!existsSync(dir)) continue
-        let names: string[] = []
-        try {
-          names = await readdir(dir)
-        } catch {
-          continue
-        }
-        for (const name of names.slice(0, 200)) {
-          if (name.startsWith('.')) continue
-          const fp = join(dir, name)
-          try {
-            const st = await stat(fp)
-            if (!st.isFile()) continue
-            const isImage = /\.(png|jpe?g|webp|gif)$/i.test(name)
-            items.push({
-              name,
-              path: fp,
-              kind: r.kind,
-              size: st.size,
-              mtimeMs: st.mtimeMs,
-              isImage
-            })
-          } catch {
-            /* skip */
-          }
-        }
-      }
-      items.sort((a, b) => b.mtimeMs - a.mtimeMs)
-      return { ok: true, items: items.slice(0, 120) }
+      return await listManagedLibrary(app.getPath('userData'), options)
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
@@ -1246,109 +1197,226 @@ function resolveUnderUserData(filePath: string, extraRoots?: string[]) {
   return resolveAllowedPath(filePath, extraRoots)
 }
 
-async function appendFileAudit(line: string): Promise<void> {
+async function appendFileAudit(line: string): Promise<{ ok: boolean; warning?: string }> {
   try {
     const { appendFile, mkdir } = await import('fs/promises')
     const dir = join(app.getPath('userData'), 'backups')
+    if (isSymlinkOrJunction(dir)) {
+      return { ok: false, warning: 'no se guardó auditoría: backups es un enlace simbólico' }
+    }
     await mkdir(dir, { recursive: true })
+    const audit = resolveManagedLibraryPath(join(dir, 'file-audit.log'), app.getPath('userData'))
+    if (!audit.ok || isSymlinkOrJunction(audit.path)) {
+      return { ok: false, warning: 'no se guardó auditoría: la ruta de backups no es segura' }
+    }
     await appendFile(
-      join(dir, 'file-audit.log'),
+      audit.path,
       `${new Date().toISOString()} ${line}\n`,
       'utf8'
     )
-  } catch {
-    /* best-effort */
+    return { ok: true }
+  } catch (error) {
+    const detail = error instanceof Error ? `: ${error.message}` : ''
+    return { ok: false, warning: `la operación se realizó, pero no se pudo guardar la auditoría${detail}` }
   }
 }
 
 
-/** G1: short-lived mutation tickets issued by main (not a free confirm from renderer). */
-type MutationTicket = {
-  id: string
-  op: string
-  path: string
-  dest?: string
+/** Short-lived, one-use approval claims kept in the main process. */
+const mutationTickets = new FileMutationTicketStore()
+
+type FileMutationOp = 'copy' | 'move' | 'rename' | 'trash'
+type ResolvedFileMutation = {
+  claims: FileMutationClaims
+  sourcePath: string
+  destPath?: string
   newName?: string
-  exp: number
-}
-const mutationTickets = new Map<string, MutationTicket>()
-
-function ticketKey(t: Omit<MutationTicket, 'id' | 'exp'>): string {
-  return `${t.op}|${t.path}|${t.dest || ''}|${t.newName || ''}`.toLowerCase()
 }
 
-function issueMutationTicket(parts: {
-  op: string
-  path: string
-  dest?: string
-  newName?: string
-}): { ok: true; ticket: string; expiresAt: number } | { ok: false; error: string } {
-  const pathR = resolveAllowedPath(parts.path)
-  if (!pathR.ok) return { ok: false, error: pathR.error }
-  if (parts.dest) {
-    const d = resolveAllowedPath(parts.dest)
-    if (!d.ok) return { ok: false, error: d.error }
+function resolveManagedFile(filePath: string): { ok: true; path: string } | { ok: false; error: string } {
+  if (isSymlinkOrJunction(filePath)) {
+    return { ok: false, error: 'No se permiten enlaces simbólicos en operaciones de archivo' }
   }
-  const id = `mt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-  const exp = Date.now() + 120_000
-  mutationTickets.set(id, {
-    id,
-    op: parts.op,
-    path: pathR.path,
-    dest: parts.dest,
-    newName: parts.newName,
-    exp
-  })
-  // prune
-  for (const [k, v] of mutationTickets) {
-    if (v.exp < Date.now()) mutationTickets.delete(k)
-  }
-  return { ok: true, ticket: id, expiresAt: exp }
+  const resolved = resolveManagedLibraryPath(filePath, app.getPath('userData'))
+  if (!resolved.ok) return resolved
+  return { ok: true, path: resolved.path }
 }
 
-function consumeMutationTicket(
-  ticket: string | undefined,
-  op: string,
-  path: string,
+function isMissingFileError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: string }).code === 'ENOENT'
+  )
+}
+
+function resolveMutation(
+  op: FileMutationOp,
+  filePath: string,
   dest?: string,
   newName?: string
-): { ok: true } | { ok: false; error: string } {
-  if (!ticket) return { ok: false, error: 'Falta ticket de mutación' }
-  const t = mutationTickets.get(ticket)
-  if (!t) return { ok: false, error: 'Ticket inválido o ya usado' }
-  if (t.exp < Date.now()) {
-    mutationTickets.delete(ticket)
-    return { ok: false, error: 'Ticket expirado' }
+): { ok: true; value: ResolvedFileMutation } | { ok: false; error: string } {
+  const source = resolveManagedFile(filePath)
+  if (!source.ok) return source
+  let sourceInfo
+  try {
+    sourceInfo = lstatSync(source.path)
+  } catch (error) {
+    return {
+      ok: false,
+      error: isMissingFileError(error)
+        ? 'Origen no existe'
+        : error instanceof Error
+          ? error.message
+          : String(error)
+    }
   }
-  const pathR = resolveAllowedPath(path)
-  if (!pathR.ok) return { ok: false, error: pathR.error }
-  if (t.op !== op || t.path !== pathR.path) {
-    return { ok: false, error: 'Ticket no corresponde a esta operación/ruta' }
+  if (sourceInfo.isSymbolicLink() || !sourceInfo.isFile()) {
+    return { ok: false, error: 'Solo se permiten operaciones sobre archivos regulares' }
   }
-  if ((t.newName || '') !== (newName || '')) {
-    return { ok: false, error: 'Ticket no corresponde al newName' }
+
+  let destPath: string | undefined
+  let cleanName: string | undefined
+  if (op === 'rename') {
+    cleanName = String(newName || '').trim()
+    if (!cleanName || /[\\/]/.test(cleanName) || cleanName === '.' || cleanName === '..') {
+      return { ok: false, error: 'newName inválido (solo nombre, sin rutas)' }
+    }
+    const target = resolveManagedFile(join(pathDirname(source.path), cleanName))
+    if (!target.ok) return target
+    destPath = target.path
+  } else if (op === 'copy' || op === 'move') {
+    const destinationInput = String(dest || '').trim()
+    if (!destinationInput) return { ok: false, error: 'Falta dest' }
+    const destination = resolveManagedFile(destinationInput)
+    if (!destination.ok) return destination
+    let destinationInfo
+    try {
+      destinationInfo = lstatSync(destination.path)
+    } catch (error) {
+      if (!isMissingFileError(error)) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
+      destinationInfo = undefined
+    }
+    if (destinationInfo?.isSymbolicLink()) {
+      return { ok: false, error: 'No se permiten destinos que sean enlaces simbólicos' }
+    }
+    const destinationTarget = destinationInfo?.isDirectory()
+      ? join(destination.path, pathBasename(source.path))
+      : destination.path
+    const target = resolveManagedFile(destinationTarget)
+    if (!target.ok) return target
+    destPath = target.path
   }
-  mutationTickets.delete(ticket)
-  return { ok: true }
+
+  if (destPath && normalizeForCompare(destPath) === normalizeForCompare(source.path)) {
+    return { ok: false, error: 'El origen y el destino son iguales' }
+  }
+  if (destPath && existsSync(destPath)) {
+    return { ok: false, error: 'Destino ya existe' }
+  }
+
+  const claims: FileMutationClaims = {
+    op,
+    path: normalizeForCompare(source.path),
+    ...(destPath ? { dest: normalizeForCompare(destPath) } : {}),
+    ...(cleanName ? { newName: cleanName } : {})
+  }
+  return { ok: true, value: { claims, sourcePath: source.path, destPath, newName: cleanName } }
+}
+
+async function resolveWriteClaims(
+  filePath: string,
+  content: string,
+  expectedSourceHash?: string
+): Promise<{ ok: true; path: string; claims: FileMutationClaims } | { ok: false; error: string }> {
+  const source = resolveManagedFile(filePath)
+  if (!source.ok) return source
+  let info
+  try {
+    info = lstatSync(source.path)
+  } catch {
+    return { ok: false, error: 'Archivo no existe' }
+  }
+  if (info.isSymbolicLink() || !info.isFile()) {
+    return { ok: false, error: 'Solo se permite editar un archivo regular' }
+  }
+  if (info.size > 400_000) {
+    return { ok: false, error: 'Archivo demasiado grande para editar (máx ~400KB)' }
+  }
+  if (content.length > 500_000) return { ok: false, error: 'Contenido demasiado grande' }
+  const { readFile } = await import('fs/promises')
+  const original = await readFile(source.path)
+  if (original.length > 400_000) {
+    return { ok: false, error: 'Archivo demasiado grande para editar (máx ~400KB)' }
+  }
+  const sourceHash = createHash('sha256').update(original).digest('hex')
+  if (expectedSourceHash && sourceHash !== expectedSourceHash) {
+    return {
+      ok: false,
+      error: 'El archivo cambió desde que se preparó la edición; vuelve a revisar el diff'
+    }
+  }
+  const contentHash = createHash('sha256').update(content, 'utf8').digest('hex')
+  return {
+    ok: true,
+    path: source.path,
+    claims: {
+      op: 'write',
+      path: normalizeForCompare(source.path),
+      contentHash,
+      sourceHash
+    }
+  }
 }
 
 ipcMain.handle(
   'files:issueMutationTicket',
   async (
     _e,
-    payload?: { op?: string; path?: string; dest?: string; newName?: string }
+    payload?: {
+      op?: string
+      path?: string
+      dest?: string
+      newName?: string
+      content?: string
+      sourceHash?: string
+    }
   ) => {
     try {
       const op = String(payload?.op || '').trim()
+      if (op === 'write') {
+        const content = String(payload?.content ?? '')
+        const sourceHash = String(payload?.sourceHash || '')
+        if (!/^[a-f0-9]{64}$/i.test(sourceHash)) {
+          return { ok: false, error: 'Falta el hash del archivo revisado' }
+        }
+        const resolved = await resolveWriteClaims(
+          String(payload?.path || ''),
+          content,
+          sourceHash
+        )
+        if (!resolved.ok) return resolved
+        const issued = mutationTickets.issue(resolved.claims)
+        return { ok: true, ticket: issued.ticket, expiresAt: issued.expiresAt }
+      }
       if (!['copy', 'move', 'rename', 'trash'].includes(op)) {
         return { ok: false, error: 'op inválida' }
       }
-      return issueMutationTicket({
-        op,
-        path: String(payload?.path || ''),
-        dest: payload?.dest ? String(payload.dest) : undefined,
-        newName: payload?.newName ? String(payload.newName) : undefined
-      })
+      const resolved = resolveMutation(
+        op as FileMutationOp,
+        String(payload?.path || ''),
+        payload?.dest ? String(payload.dest) : undefined,
+        payload?.newName ? String(payload.newName) : undefined
+      )
+      if (!resolved.ok) return resolved
+      const issued = mutationTickets.issue(resolved.value.claims)
+      return { ok: true, ticket: issued.ticket, expiresAt: issued.expiresAt }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
     }
@@ -1358,7 +1426,7 @@ ipcMain.handle(
 
 /**
  * A2 mutations: copy | move | rename | trash
- * Requires confirm:true unless dryRun:true (preview only).
+ * Mutations require a one-use ticket matching the exact approved operation and paths.
  */
 ipcMain.handle(
   'files:mutatePath',
@@ -1369,33 +1437,27 @@ ipcMain.handle(
       path?: string
       dest?: string
       newName?: string
-      confirm?: boolean
       dryRun?: boolean
       ticket?: string
-      trustedRoots?: string[]
     }
-  ): Promise<{ ok: boolean; summary?: string; error?: string; dryRun?: boolean }> => {
+  ): Promise<{ ok: boolean; summary?: string; error?: string; destPath?: string; dryRun?: boolean }> => {
     try {
       const op = String(payload?.op || '').trim() as 'copy' | 'move' | 'rename' | 'trash'
       if (!['copy', 'move', 'rename', 'trash'].includes(op)) {
         return { ok: false, error: 'op debe ser copy|move|rename|trash' }
       }
-      const roots = Array.isArray(payload?.trustedRoots) ? payload!.trustedRoots : []
-      const srcR = resolveAllowedPath(String(payload?.path || ''), roots)
-      if (!srcR.ok) return { ok: false, error: srcR.error }
-      const src = srcR.path
-      if (!existsSync(src)) return { ok: false, error: 'Origen no existe' }
-
+      const resolved = resolveMutation(
+        op,
+        String(payload?.path || ''),
+        payload?.dest ? String(payload.dest) : undefined,
+        payload?.newName ? String(payload.newName) : undefined
+      )
+      if (!resolved.ok) return resolved
+      const { claims, sourcePath, destPath, newName } = resolved.value
       const dry = Boolean(payload?.dryRun)
       const ticket = payload?.ticket ? String(payload.ticket) : ''
       if (!dry) {
-        const tk = consumeMutationTicket(
-          ticket,
-          op,
-          src,
-          payload?.dest ? String(payload.dest) : undefined,
-          payload?.newName ? String(payload.newName) : undefined
-        )
+        const tk = ticket ? mutationTickets.consume(ticket, claims) : { ok: false, error: 'Falta ticket de mutación' }
         if (!tk.ok) {
           return {
             ok: false,
@@ -1406,66 +1468,47 @@ ipcMain.handle(
         }
       }
 
-      const { basename, dirname, join: pjoin } = await import('path')
-      const { copyFile, rename, mkdir } = await import('fs/promises')
+      const { mkdir } = await import('fs/promises')
 
       if (op === 'trash') {
-        const summary = `Papelera SO: ${basename(src)}`
+        const summary = `Papelera SO: ${sourcePath}`
         if (dry) return { ok: true, summary: `[dry-run] ${summary}`, dryRun: true }
-        await shell.trashItem(src)
-        await appendFileAudit(`TRASH ${src}`)
-        return { ok: true, summary }
+        await shell.trashItem(sourcePath)
+        const audit = await appendFileAudit(`TRASH ${sourcePath}`)
+        return { ok: true, summary: audit.warning ? `${summary} · Advertencia: ${audit.warning}` : summary }
       }
 
       if (op === 'rename') {
-        const nn = String(payload?.newName || '').trim()
-        if (!nn || /[\\/]/.test(nn) || nn === '.' || nn === '..') {
-          return { ok: false, error: 'newName inválido (solo nombre, sin rutas)' }
-        }
-        const dest = pjoin(dirname(src), nn)
-        const destR = resolveAllowedPath(dest, roots)
-        if (!destR.ok) return { ok: false, error: destR.error }
-        if (existsSync(destR.path)) return { ok: false, error: 'Ya existe un archivo con ese nombre' }
-        const summary = `Renombrar «${basename(src)}» → «${nn}»`
-        if (dry) return { ok: true, summary: `[dry-run] ${summary}`, dryRun: true }
-        await rename(src, destR.path)
-        await appendFileAudit(`RENAME ${src} -> ${destR.path}`)
-        return { ok: true, summary }
+        if (!destPath || !newName) return { ok: false, error: 'Destino de renombre inválido' }
+        const summary = `Renombrar ${sourcePath} → ${destPath}`
+        if (dry) return { ok: true, summary: `[dry-run] ${summary}`, destPath, dryRun: true }
+        await rename(sourcePath, destPath)
+        const audit = await appendFileAudit(`RENAME ${sourcePath} -> ${destPath}`)
+        return { ok: true, summary: audit.warning ? `${summary} · Advertencia: ${audit.warning}` : summary }
       }
 
-      // copy | move
-      const destIn = String(payload?.dest || '').trim()
-      if (!destIn) return { ok: false, error: 'Falta dest' }
-      let destPath = destIn
-      // If dest is a directory under userData, keep basename
-      try {
-        const { stat } = await import('fs/promises')
-        if (existsSync(destIn)) {
-          const st = await stat(destIn)
-          if (st.isDirectory()) destPath = pjoin(destIn, basename(src))
-        }
-      } catch {
-        /* */
-      }
-      const destR = resolveAllowedPath(destPath, roots)
-      if (!destR.ok) return { ok: false, error: destR.error }
-      if (existsSync(destR.path) && destR.path !== src) {
-        return { ok: false, error: 'Destino ya existe' }
-      }
+      if (!destPath) return { ok: false, error: 'Falta destino' }
       const summary =
         op === 'copy'
-          ? `Copiar «${basename(src)}» → ${destR.path}`
-          : `Mover «${basename(src)}» → ${destR.path}`
-      if (dry) return { ok: true, summary: `[dry-run] ${summary}`, dryRun: true }
-      await mkdir(dirname(destR.path), { recursive: true })
+          ? `Copiar ${sourcePath} → ${destPath}`
+          : `Mover ${sourcePath} → ${destPath}`
+      if (dry) return { ok: true, summary: `[dry-run] ${summary}`, destPath, dryRun: true }
+      await mkdir(pathDirname(destPath), { recursive: true })
       if (op === 'copy') {
-        await copyFile(src, destR.path)
-        await appendFileAudit(`COPY ${src} -> ${destR.path}`)
+        await copyFileWithoutOverwrite(sourcePath, destPath)
+        const audit = await appendFileAudit(`COPY ${sourcePath} -> ${destPath}`)
+        return {
+          ok: true,
+          summary: audit.warning ? `${summary} · Advertencia: ${audit.warning}` : summary
+        }
       } else {
-        await rename(src, destR.path)
-        await appendFileAudit(`MOVE ${src} -> ${destR.path}`)
+        await moveFileWithoutOverwrite(sourcePath, destPath)
+        const audit = await appendFileAudit(`MOVE ${sourcePath} -> ${destPath}`)
+        return {
+          ok: true,
+          summary: audit.warning ? `${summary} · Advertencia: ${audit.warning}` : summary
+        }
       }
-      return { ok: true, summary }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
@@ -1474,26 +1517,44 @@ ipcMain.handle(
 
 /** Read small image as dataUrl for vision describe (cap ~4MB file). */
 
-/** A4 — read text file under allowed roots (max ~200KB). */
+/** Read text file from managed library folders (max 400KB). */
 ipcMain.handle(
   'files:readTextFileAllowed',
   async (
     _e,
-    payload?: { path?: string; trustedRoots?: string[]; maxChars?: number }
-  ): Promise<{ ok: boolean; text?: string; error?: string; path?: string }> => {
+    payload?: { path?: string; maxChars?: number }
+  ): Promise<{
+    ok: boolean
+    text?: string
+    error?: string
+    path?: string
+    totalChars?: number
+    truncated?: boolean
+    sourceHash?: string
+  }> => {
     try {
-      const roots = Array.isArray(payload?.trustedRoots) ? payload!.trustedRoots : []
-      const srcR = resolveAllowedPath(String(payload?.path || ''), roots)
+      const srcR = resolveManagedFile(String(payload?.path || ''))
       if (!srcR.ok) return { ok: false, error: srcR.error }
       const { readFile, stat } = await import('fs/promises')
       const st = await stat(srcR.path)
       if (!st.isFile() || st.size > 400_000) {
         return { ok: false, error: 'Archivo demasiado grande o no texto (máx ~400KB)' }
       }
-      const max = Math.min(200_000, Math.max(1000, payload?.maxChars || 80_000))
-      const buf = await readFile(srcR.path)
-      const text = buf.toString('utf8').slice(0, max)
-      return { ok: true, text, path: srcR.path }
+      const max = Math.min(400_000, Math.max(1000, payload?.maxChars || 80_000))
+      const buffer = await readFile(srcR.path)
+      if (buffer.length > 400_000) {
+        return { ok: false, error: 'El archivo creció por encima del límite de lectura' }
+      }
+      const fullText = buffer.toString('utf8')
+      const text = fullText.slice(0, max)
+      return {
+        ok: true,
+        text,
+        path: srcR.path,
+        totalChars: fullText.length,
+        truncated: fullText.length > text.length,
+        sourceHash: createHash('sha256').update(buffer).digest('hex')
+      }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
@@ -1501,8 +1562,7 @@ ipcMain.handle(
 )
 
 /**
- * A4 — apply full text write under allowed roots (confirm required).
- * Prefer sending complete new content after user reviewed diff in UI/chat.
+ * Apply text only after UI approval and a ticket bound to the exact content.
  */
 ipcMain.handle(
   'files:writeTextFileAllowed',
@@ -1511,29 +1571,34 @@ ipcMain.handle(
     payload?: {
       path?: string
       content?: string
-      confirm?: boolean
+      sourceHash?: string
       dryRun?: boolean
-      trustedRoots?: string[]
+      ticket?: string
     }
   ): Promise<{ ok: boolean; summary?: string; error?: string; dryRun?: boolean }> => {
     try {
-      const roots = Array.isArray(payload?.trustedRoots) ? payload!.trustedRoots : []
-      const srcR = resolveAllowedPath(String(payload?.path || ''), roots)
-      if (!srcR.ok) return { ok: false, error: srcR.error }
-      if (!existsSync(srcR.path)) return { ok: false, error: 'Archivo no existe' }
       const content = String(payload?.content ?? '')
-      if (content.length > 500_000) return { ok: false, error: 'Contenido demasiado grande' }
+      const srcR = await resolveWriteClaims(
+        String(payload?.path || ''),
+        content,
+        payload?.sourceHash ? String(payload.sourceHash) : undefined
+      )
+      if (!srcR.ok) return { ok: false, error: srcR.error }
       const dry = Boolean(payload?.dryRun)
-      if (!dry && !payload?.confirm) {
-        return { ok: false, error: 'Se requiere confirm:true o dryRun:true' }
+      if (!dry) {
+        const ticket = payload?.ticket ? String(payload.ticket) : ''
+        const consumed = ticket
+          ? mutationTickets.consume(ticket, srcR.claims)
+          : { ok: false, error: 'Falta ticket de edición' }
+        if (!consumed.ok) return { ok: false, error: consumed.error }
       }
       const { basename } = await import('path')
       const summary = `Escribir «${basename(srcR.path)}» (${content.length} chars)`
       if (dry) return { ok: true, summary: `[dry-run] ${summary}`, dryRun: true }
       const { writeFile } = await import('fs/promises')
       await writeFile(srcR.path, content, 'utf8')
-      await appendFileAudit(`WRITE ${srcR.path} chars=${content.length}`)
-      return { ok: true, summary }
+      const audit = await appendFileAudit(`WRITE ${srcR.path} chars=${content.length}`)
+      return { ok: true, summary: audit.warning ? `${summary} · Advertencia: ${audit.warning}` : summary }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }

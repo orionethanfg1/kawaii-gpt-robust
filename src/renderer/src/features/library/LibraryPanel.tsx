@@ -3,7 +3,7 @@
  * Keeps Sidebar lean (no nested max-h lists of 80+ files).
  */
 import { useState } from 'react'
-import { FolderOpen, RefreshCw, Search, X, FileText, Image as ImageIcon, Sparkles } from 'lucide-react'
+import { Folder, FolderOpen, RefreshCw, Search, X, FileText, Image as ImageIcon, Sparkles } from 'lucide-react'
 import { useChatStore } from '@shared/lib/stores/chatStore'
 import { useUiChromeStore } from '@shared/lib/stores/uiChromeStore'
 import { Button } from '@shared/ui/Button'
@@ -114,7 +114,19 @@ export function LibraryPanel() {
           <div className="flex-1 min-w-0">
             <h2 className="text-sm font-semibold text-kawaii-text">Biblioteca</h2>
             <p className="text-[11px] text-kawaii-text-muted mt-0.5">
-              Archivos de chats, generados y carpetas locales · {data.counts.all} ítems
+              {data.folderPath ? (
+                <button
+                  type="button"
+                  className="text-left hover:underline"
+                  onClick={data.goToParentFolder}
+                  title="Subir una carpeta"
+                >
+                  ← Subir · {data.folderPath.split(/[/\\]/).pop()}
+                </button>
+              ) : (
+                'Archivos de chats, generados y carpetas locales'
+              )}{' '}
+              · {data.counts.all} ítems
             </p>
           </div>
           <Button
@@ -249,7 +261,9 @@ export function LibraryPanel() {
               </p>
               {data.filteredDisk.length === 0 ? (
                 <p className="text-[11px] text-kawaii-text-muted px-1 py-2">
-                  {data.loadingDisk ? 'Cargando…' : 'Sin archivos en las carpetas de la app.'}
+                  {data.loadingDisk
+                    ? 'Cargando…'
+                    : data.diskError || 'Sin archivos en las carpetas de la app.'}
                 </p>
               ) : (
                 <ul className="space-y-0.5">
@@ -260,6 +274,10 @@ export function LibraryPanel() {
                         className="flex-1 text-left text-[11px] px-2 py-1.5 truncate"
                         title={d.path}
                         onClick={() => {
+                          if (d.isDirectory) {
+                            data.openFolder(d.path)
+                            return
+                          }
                           void (async () => {
                             if (d.isImage) {
                               try {
@@ -279,24 +297,41 @@ export function LibraryPanel() {
                           })()
                         }}
                       >
-                        <span className="mr-1">{kindIcon(d.isImage ? 'img' : 'doc', d.isImage)}</span>
+                        {d.isDirectory ? (
+                          <Folder className="inline w-3.5 h-3.5 mr-1 text-amber-600" aria-hidden />
+                        ) : (
+                          <span className="mr-1">{kindIcon(d.isImage ? 'img' : 'doc', d.isImage)}</span>
+                        )}
                         {d.name}
                         <span className="block text-[9px] text-kawaii-text-muted truncate">
-                          {d.kind} · {(d.size / 1024).toFixed(0)} KB
+                          {d.isDirectory ? 'carpeta' : `${d.kind} · ${(d.size / 1024).toFixed(0)} KB`}
                         </span>
                       </button>
-                      <button
+                      {!d.isDirectory ? <button
                         type="button"
                         className="text-[9px] px-1.5 py-1 shrink-0"
                         title="Ver en carpeta"
                         onClick={() => void window.kawaii?.filesShowInFolder?.(d.path)}
                       >
                         <FolderOpen className="w-3.5 h-3.5" />
-                      </button>
+                      </button> : null}
                     </li>
                   ))}
                 </ul>
               )}
+              {data.filteredDisk.length > 0 && data.diskError ? (
+                <p className="px-1 py-2 text-[11px] text-red-700">{data.diskError}</p>
+              ) : null}
+              {data.nextOffset !== undefined ? (
+                <button
+                  type="button"
+                  className="mt-2 w-full rounded-lg border border-kawaii-border/70 px-2 py-1.5 text-[11px] hover:bg-pink-50 disabled:opacity-50"
+                  disabled={data.loadingDisk}
+                  onClick={() => void data.refreshDisk(data.nextOffset, true)}
+                >
+                  {data.loadingDisk ? 'Cargando…' : 'Cargar más'}
+                </button>
+              ) : null}
             </section>
           ) : null}
         </div>

@@ -175,6 +175,7 @@ async function buildLibraryLayer(decisionPacket: DecisionPacket | null): Promise
       kind: string
       size?: number
       isImage?: boolean
+      isDirectory?: boolean
     }> = []
     try {
       const lib = await window.kawaii?.filesListLibrary?.()
@@ -185,7 +186,8 @@ async function buildLibraryLayer(decisionPacket: DecisionPacket | null): Promise
             path: it.path,
             kind: it.kind,
             size: it.size,
-            isImage: it.isImage
+            isImage: it.isImage,
+            isDirectory: it.isDirectory
           })
         }
       }

@@ -27,4 +27,5 @@ export type DiskLibraryRow = {
   kind: string
   size: number
   isImage: boolean
+  isDirectory: boolean
 }
