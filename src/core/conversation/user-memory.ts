@@ -266,7 +266,7 @@ export function buildSelectiveUserMemoryPrompt(
 
   // Pinned anchors: always on empty prompt (buildUserMemoryPrompt) or when typed had no domain lines
   const pinned = (mem.factEntries || [])
-    .filter((f) => f.pinned)
+    .filter((f) => f.pinned && !/^INTIMACY_/i.test(String(f.text || '').trim()))
     .map((f) => String(f.text || "").trim().slice(0, 160))
     .filter(Boolean)
     .slice(0, qEmpty ? 4 : 2)

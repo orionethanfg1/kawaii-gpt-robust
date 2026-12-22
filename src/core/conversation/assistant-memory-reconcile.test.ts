@@ -50,11 +50,20 @@ describe('B3 reconcile', () => {
     expect(m.memory.version).toBe(ASSISTANT_MEMORY_VERSION)
   })
 
-  it('resolveMirrorVsStore prefers newer', () => {
-    const store = { ...emptyAssistantMemory(), likes: ['a'], updatedAt: 100 }
-    const mirror = { ...emptyAssistantMemory(), likes: ['b'], updatedAt: 200 }
+  it('resolveMirrorVsStore prefers newer outside the merge tolerance', () => {
+    const store = { ...emptyAssistantMemory(), likes: ['la astronomía'], updatedAt: 100 }
+    const mirror = { ...emptyAssistantMemory(), likes: ['el café de olla'], updatedAt: 1200 }
     const r = resolveMirrorVsStore(store, mirror)
     expect(r.source).toBe('mirror')
-    expect(r.memory.likes).toContain('b')
+    expect(r.memory.likes).toContain('el café de olla')
+  })
+
+  it('merges store and mirror when their timestamps are within the tolerance', () => {
+    const store = { ...emptyAssistantMemory(), likes: ['la astronomía'], updatedAt: 100 }
+    const mirror = { ...emptyAssistantMemory(), likes: ['el café de olla'], updatedAt: 200 }
+    const r = resolveMirrorVsStore(store, mirror)
+
+    expect(r.source).toBe('merged')
+    expect(r.memory.likes).toEqual(expect.arrayContaining(['la astronomía', 'el café de olla']))
   })
 })

@@ -13,7 +13,7 @@ export type MemorySnapshot = {
 }
 
 export type SnapshotIssue = {
-  kind: 'duplicate' | 'contradiction' | 'unknown-origin' | 'sparse' | 'other'
+  kind: 'duplicate' | 'contradiction' | 'oversized' | 'unknown-origin' | 'sparse' | 'other'
   source: string
   path: string
   detail: string
@@ -25,7 +25,19 @@ export type SnapshotAnalysis = {
   counts: Record<string, number>
   hasDuplicates: boolean
   hasContradictions: boolean
+  hasOversizedEntries: boolean
 }
+
+const REVIEWABLE_FACT_LIMIT = 1200
+const MEMORY_ARRAY_KEYS = [
+  'likes',
+  'dislikes',
+  'facts',
+  'factEntries',
+  'goals',
+  'people',
+  'emotionalNotes'
+] as const
 
 export type ImportChange = {
   source: string
@@ -74,104 +86,157 @@ export function analyzeMemorySnapshot(snapshot: MemorySnapshot): SnapshotAnalysi
       })
       continue
     }
-    // Simple duplicate detection on arrays of strings or objects with text
-    if (Array.isArray(value)) {
-      const seen = new Set<string>()
-      value.forEach((item, idx) => {
-        const sig = typeof item === 'string' ? item : JSON.stringify(item)
-        if (seen.has(sig)) {
-          issues.push({
-            kind: 'duplicate',
-            source: key,
-            path: `${key}[${idx}]`,
-            detail: 'Exact duplicate entry',
-            severity: 'warn'
-          })
-        } else {
-          seen.add(sig)
-        }
-      })
-    }
-    // Heuristic: look for common memory arrays
-    if (value && typeof value === 'object') {
-      const obj = value as Record<string, unknown>
-      for (const arrKey of ['likes', 'dislikes', 'facts', 'factEntries', 'goals', 'people', 'emotionalNotes']) {
-        if (Array.isArray(obj[arrKey])) {
-          const arr = obj[arrKey] as unknown[]
-          const seen = new Set<string>()
-          arr.forEach((item, idx) => {
-            const sig = typeof item === 'string' ? item.trim().toLowerCase() : JSON.stringify(item)
-            if (sig && seen.has(sig)) {
-              issues.push({
-                kind: 'duplicate',
-                source: key,
-                path: `${key}.${arrKey}[${idx}]`,
-                detail: `Duplicate in ${arrKey}`,
-                severity: 'warn'
-              })
-            } else if (sig) {
-              seen.add(sig)
-            }
-          })
-        }
-      }
-      // Contradictions: same term in likes and dislikes (normalized)
-      const likes = Array.isArray(obj.likes) ? (obj.likes as unknown[]) : []
-      const dislikes = Array.isArray(obj.dislikes) ? (obj.dislikes as unknown[]) : []
-      if (likes.length && dislikes.length) {
-        const likeSet = new Set(
-          likes
-            .map((x) => (typeof x === 'string' ? x.trim().toLowerCase() : ''))
-            .filter(Boolean)
-        )
-        dislikes.forEach((x, idx) => {
-          const s = typeof x === 'string' ? x.trim().toLowerCase() : ''
-          if (s && likeSet.has(s)) {
-            issues.push({
-              kind: 'contradiction',
-              source: key,
-              path: `${key}.dislikes[${idx}]`,
-              detail: `Also listed as like: "${s}"`,
-              severity: 'warn'
-            })
-          }
-        })
-      }
-      // preferredName vs userName conflict when both non-empty and different
-      const pn = typeof obj.preferredName === 'string' ? obj.preferredName.trim() : ''
-      const un = typeof obj.userName === 'string' ? obj.userName.trim() : ''
-      if (pn && un && pn.toLowerCase() !== un.toLowerCase()) {
-        issues.push({
-          kind: 'contradiction',
-          source: key,
-          path: `${key}.preferredName`,
-          detail: `preferredName "${pn}" differs from userName "${un}"`,
-          severity: 'info'
-        })
-      }
-      // Archive overflow markers: report sparse/missing archive payloads
-      if (key === 'archives' || key === 'overflow') {
-        for (const [sub, val] of Object.entries(obj)) {
-          if (val && typeof val === 'object' && (val as { status?: string }).status === 'unavailable') {
-            issues.push({
-              kind: 'sparse',
-              source: key,
-              path: `${key}.${sub}`,
-              detail: String((val as { error?: string }).error || 'archive unavailable'),
-              severity: 'info'
-            })
-          }
-        }
-      }
-    }
+    inspectSnapshotNode(value, key, key, issues)
   }
 
   return {
     issues,
     counts,
     hasDuplicates: issues.some((i) => i.kind === 'duplicate'),
-    hasContradictions: issues.some((i) => i.kind === 'contradiction')
+    hasContradictions: issues.some((i) => i.kind === 'contradiction'),
+    hasOversizedEntries: issues.some((i) => i.kind === 'oversized')
   }
+}
+
+function inspectSnapshotNode(
+  value: unknown,
+  source: string,
+  path: string,
+  issues: SnapshotIssue[],
+  isMemoryArray = false
+): void {
+  if (Array.isArray(value)) {
+    if (!isMemoryArray) reportDuplicates(value, source, path, issues)
+    value.forEach((item, idx) => inspectSnapshotNode(item, source, `${path}[${idx}]`, issues))
+    return
+  }
+  if (!value || typeof value !== 'object') return
+
+  const obj = value as Record<string, unknown>
+  for (const arrayKey of MEMORY_ARRAY_KEYS) {
+    const entries = obj[arrayKey]
+    if (!Array.isArray(entries)) continue
+    const arrayPath = `${path}.${arrayKey}`
+    reportDuplicates(entries, source, arrayPath, issues)
+    if (arrayKey === 'facts' || arrayKey === 'factEntries') {
+      entries.forEach((entry, idx) => {
+        const text = memoryEntryText(entry)
+        if (text && text.length > REVIEWABLE_FACT_LIMIT) {
+          issues.push({
+            kind: 'oversized',
+            source,
+            path: `${arrayPath}[${idx}]`,
+            detail: `Fact exceeds the ${REVIEWABLE_FACT_LIMIT}-character review threshold`,
+            severity: 'warn'
+          })
+        }
+      })
+    }
+  }
+
+  const likes = Array.isArray(obj.likes) ? obj.likes : []
+  const dislikes = Array.isArray(obj.dislikes) ? obj.dislikes : []
+  const likeSet = new Set(likes.map(memoryEntryText).map(normalizeMemoryText).filter(Boolean))
+  dislikes.forEach((entry, idx) => {
+    const normalized = normalizeMemoryText(memoryEntryText(entry))
+    if (normalized && likeSet.has(normalized)) {
+      issues.push({
+        kind: 'contradiction',
+        source,
+        path: `${path}.dislikes[${idx}]`,
+        detail: 'The same normalized entry appears in likes and dislikes',
+        severity: 'warn'
+      })
+    }
+  })
+
+  const preferredName = normalizeMemoryText(
+    typeof obj.preferredName === 'string' ? obj.preferredName : ''
+  )
+  const userName = normalizeMemoryText(typeof obj.userName === 'string' ? obj.userName : '')
+  if (preferredName && userName && preferredName !== userName) {
+    issues.push({
+      kind: 'contradiction',
+      source,
+      path: `${path}.preferredName`,
+      detail: 'preferredName and userName differ',
+      severity: 'info'
+    })
+  }
+
+  if (isArchivePath(path) && obj.status === 'unavailable') {
+    issues.push({
+      kind: 'sparse',
+      source,
+      path,
+      detail: 'Archive unavailable',
+      severity: 'info'
+    })
+  }
+
+  for (const [childKey, child] of Object.entries(obj)) {
+    inspectSnapshotNode(
+      child,
+      source,
+      `${path}.${childKey}`,
+      issues,
+      (MEMORY_ARRAY_KEYS as readonly string[]).includes(childKey)
+    )
+  }
+}
+
+function reportDuplicates(
+  entries: unknown[],
+  source: string,
+  path: string,
+  issues: SnapshotIssue[]
+): void {
+  const seen = new Set<string>()
+  entries.forEach((entry, idx) => {
+    const signature = normalizeMemoryText(memoryEntryText(entry)) || stableJson(entry)
+    if (seen.has(signature)) {
+      issues.push({
+        kind: 'duplicate',
+        source,
+        path: `${path}[${idx}]`,
+        detail: 'Duplicate normalized entry',
+        severity: 'warn'
+      })
+    } else if (signature) {
+      seen.add(signature)
+    }
+  })
+}
+
+function memoryEntryText(value: unknown): string {
+  if (typeof value === 'string') return value.trim()
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const text = (value as Record<string, unknown>).text
+    if (typeof text === 'string') return text.trim()
+  }
+  return ''
+}
+
+function normalizeMemoryText(value: string): string {
+  const preservedEnye = value.toLowerCase().replace(/ñ/g, '\uE000')
+  return preservedEnye
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\uE000/g, 'ñ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+}
+
+function stableJson(value: unknown): string {
+  try {
+    return JSON.stringify(value) || ''
+  } catch {
+    return ''
+  }
+}
+
+function isArchivePath(path: string): boolean {
+  return /(?:^|\.)(?:archives|overflow)(?:\.|$)/.test(path)
 }
 
 /** Verify a snapshot can be re-imported: hash matches and structure is intact. Pure, no mutation. */

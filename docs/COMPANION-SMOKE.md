@@ -21,6 +21,9 @@ Use una conversación/perfil de prueba. En Ajustes → Memoria, anote el estado 
 5. Añada una frase ambigua o claramente pasajera. Compruebe que no se convierta en un recuerdo estable sin evidencia suficiente.
 6. Corrija o descarte un candidato desde la UI y verifique que no vuelva a aparecer como recuerdo activo.
 7. Si se prueba persistencia, reinicie la app y revise el mismo estado. Registre si la prueba requiere reinicio o un ciclo de revisión.
+8. En una conversación nueva de un perfil de prueba que contenga una memoria `INTIMACY_*`, envíe primero un saludo y luego una pregunta cotidiana. En el cuerpo del `POST` local busque solo la etiqueta `MEMORIA PRIVILEGIADA`, sin copiar el valor: no debe aparecer en el bloque general de memoria/relación.
+9. En ese mismo perfil, use un turno íntimo explícito con el opt-in correspondiente. Solo si `DecisionPacket` lo autoriza puede aparecer la etiqueta. Cambie de tema y confirme que deja de inyectarse.
+10. Pruebe el análisis de importación con una copia descartable de un snapshot que tenga un duplicado y un fact largo. La vista previa debe avisar sin mostrar los valores y Cancelar debe dejar el perfil sin cambios.
 
 **PASS:** dato explícito, procedencia visible, recuperación pertinente y corrección/borrado respetados.
 

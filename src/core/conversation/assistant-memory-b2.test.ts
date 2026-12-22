@@ -32,4 +32,12 @@ describe('B2 classify assistant likes', () => {
     expect(m.likes).toEqual(['la astronomía'])
     expect(m.relational?.some((x) => /Nahum/i.test(x))).toBe(true)
   })
+  it('partition preserves the source timestamp for mirror precedence', () => {
+    const m = partitionAssistantLikes({
+      ...emptyAssistantMemory(),
+      likes: ['la astronomía'],
+      updatedAt: 123
+    })
+    expect(m.updatedAt).toBe(123)
+  })
 })

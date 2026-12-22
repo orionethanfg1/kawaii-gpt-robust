@@ -795,8 +795,7 @@ try {
       effectiveAdultIntimacyOptIn({
         adultIntimacyOptIn: (settings as { adultIntimacyOptIn?: boolean }).adultIntimacyOptIn,
         userBirthDate: (settings as { userBirthDate?: string }).userBirthDate
-      }),
-      (settings as { userMemory?: { facts?: string[] } }).userMemory?.facts
+      })
     )
     if (stageRules) {
       systemMessages.push({ role: 'system', content: stageRules })

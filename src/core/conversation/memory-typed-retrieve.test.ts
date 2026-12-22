@@ -4,6 +4,7 @@ import {
   retrieveTypedMemory,
   indexUserMemoryItems
 } from './memory-typed-retrieve'
+import { buildSelectiveUserMemoryPrompt } from './user-memory'
 import type { UserMemory } from './user-memory'
 
 const sampleUser: UserMemory = {
@@ -33,6 +34,26 @@ describe('M3 typed memory retrieve', () => {
       true
     )
     expect(r.promptBlock).not.toMatch(/café de olla|senderismo/i)
+  })
+
+  it('keeps privileged intimacy memories out of general typed retrieval', () => {
+    const privateFact = 'INTIMACY_FIRST: nos acercamos con calma en el jardín'
+    const memory: UserMemory = {
+      facts: [privateFact],
+      factEntries: [{ text: privateFact, pinned: true }]
+    }
+
+    expect(indexUserMemoryItems(memory).some((item) => item.text.includes('INTIMACY_FIRST'))).toBe(
+      false
+    )
+    const result = retrieveTypedMemory({
+      userText: 'recuerda el jardín y cómo nos acercamos',
+      userMemory: memory
+    })
+    expect(result.promptBlock).not.toContain(privateFact)
+    expect(buildSelectiveUserMemoryPrompt(memory, '¿qué tiempo hará mañana?')).not.toContain(
+      privateFact
+    )
   })
 
   it('retrieves relevant preference on food query', () => {

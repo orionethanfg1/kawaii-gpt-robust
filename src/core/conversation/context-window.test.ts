@@ -11,7 +11,7 @@ import {
 import type { ChatMessage } from '@core/providers'
 
 describe('packContext', () => {
-  it('requests compaction on message overflow without marking the context tight', () => {
+  it('marks a near-capacity context tight and requests compaction', () => {
     const plan = planContext({
       modelId: 'qwen3:14b',
       kind: 'local',
@@ -20,7 +20,7 @@ describe('packContext', () => {
     })
 
     expect(plan.forceSummary).toBe(true)
-    expect(plan.isTight).toBe(false)
+    expect(plan.isTight).toBe(true)
   })
 
   it('keeps system and recent messages under budget', () => {
@@ -57,7 +57,7 @@ describe('packContext', () => {
     expect(summaryMsg).toBeTruthy()
   })
 
-  it('packs summary before the capped recent history and preserves system anchors', () => {
+  it('packs summary before recent history and preserves anchors in the merged system block', () => {
     const system: ChatMessage[] = [
       { role: 'system', content: 'PERSONALITY_ANCHOR' },
       { role: 'system', content: 'MEMORY_ANCHOR' }
@@ -70,15 +70,15 @@ describe('packContext', () => {
       system,
       history,
       { role: 'user', content: 'current' },
-      { maxMessages: 20, maxChars: 50_000, keepRecentMessages: 4 }
+      { maxMessages: 20, maxChars: 50_000, keepRecentMessages: 4 },
+      'Un resumen breve'
     )
     const contents = packed.messages.map((message) => message.content)
-    const summaryIndex = contents.findIndex((content) =>
-      content.includes('Resumen previo de la conversación')
-    )
 
-    expect(contents.slice(0, 2)).toEqual(['PERSONALITY_ANCHOR', 'MEMORY_ANCHOR'])
-    expect(summaryIndex).toBe(2)
+    expect(contents[0]).toContain('PERSONALITY_ANCHOR')
+    expect(contents[0]).toContain('MEMORY_ANCHOR')
+    expect(contents[0]).toContain('Resumen previo de la conversación')
+    expect(contents[0]).toContain('Un resumen breve')
     expect(contents.slice(-5, -1)).toEqual(['turn-8', 'turn-9', 'turn-10', 'turn-11'])
     expect(contents.at(-1)).toBe('current')
     expect(packed.truncated).toBe(true)

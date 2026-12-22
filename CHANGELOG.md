@@ -1,3 +1,10 @@
+## 0.12.0-beta rev.ke
+
+- **Aislamiento de memoria íntima:** `INTIMACY_*` queda fuera de recuperación tipada y anclas generales; `buildRelationshipStageRules` ya no inyecta hechos. La memoria se conserva y solo la capa específica la añade cuando lo autoriza `DecisionPacket`.
+- **Consistencia entre espejo y store:** `partitionAssistantLikes` preserva `updatedAt`, evitando que la migración borre la señal de antigüedad antes de resolver qué fuente es más reciente.
+- **Auditoría de snapshots:** análisis recursivo de fuentes anidadas, duplicados/contradicciones normalizados y hechos largos; las advertencias no contienen el texto privado y no modifican datos.
+- **Contexto y pruebas:** expectations alineadas a los umbrales de contexto y al resumen que `packContext` recibe explícitamente; se amplía la prueba manual de memoria.
+
 ## 0.12.0-beta rev.kd
 
 - **Pruebas IPC de archivos:** cubren inventario/lectura acotados, rechazo de rutas externas, tickets exactos de movimiento y edición, uso único y rechazo si cambia el original.

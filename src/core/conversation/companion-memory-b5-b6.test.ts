@@ -59,6 +59,7 @@ describe('B5 selective assistant context', () => {
   it('stage rules discourage fake intimacy for stranger', () => {
     const r = buildRelationshipStageRules({ stage: 'stranger', turnsTogether: 1 }, 'novia')
     expect(r).toMatch(/conocerse|intimidad|aspiracional/i)
+    expect(r).not.toMatch(/Memoria privilegiada|INTIMACY_FIRST/i)
   })
 })
 

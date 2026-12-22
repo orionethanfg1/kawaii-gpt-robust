@@ -527,6 +527,7 @@ export function UserMemoryPanel() {
         `Vista previa lista · ${nReplace} reemplazo(s), ${nSkip} sin cambio` +
           (analysis.hasContradictions ? ' · hay contradicciones en el snapshot' : '') +
           (analysis.hasDuplicates ? ' · hay duplicados' : '') +
+          (analysis.hasOversizedEntries ? ' · hay hechos largos para revisar' : '') +
           ' · nada se escribe hasta confirmar'
       )
     } catch (e) {
@@ -837,7 +838,8 @@ export function UserMemoryPanel() {
                   <p className="text-[10px] text-amber-900">
                     Avisos: {pendingImport.analysis.issues.length} (duplicados:{' '}
                     {pendingImport.analysis.hasDuplicates ? 'sí' : 'no'}, contradicciones:{' '}
-                    {pendingImport.analysis.hasContradictions ? 'sí' : 'no'})
+                    {pendingImport.analysis.hasContradictions ? 'sí' : 'no'}, hechos largos:{' '}
+                    {pendingImport.analysis.hasOversizedEntries ? 'sí' : 'no'})
                   </p>
                 ) : null}
                 <div className="flex flex-wrap gap-2">

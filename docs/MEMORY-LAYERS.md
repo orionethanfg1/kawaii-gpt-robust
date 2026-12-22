@@ -27,7 +27,7 @@
 | Capa | Prefijo / sitio | Notas |
 |------|-----------------|-------|
 | Lectura de documentos | `DOC_READ` / `DOC_INDEX` en facts | Solo si el turno habla del libro |
-| Intimidad | `INTIMACY_*` en facts | Prioridad alta, no se podan igual |
+| Intimidad | `INTIMACY_*` en facts | Excluida de retrieval y anclas genéricas; solo la capa íntima gateada por `DecisionPacket` puede inyectarla. Se conserva íntegra en almacenamiento. |
 | Continuidad de relación | `buildRelationshipContinuityBlock` | System extra |
 | Core header (nombres) | `buildCoreMemoryHeader` | System |
 | Pronombres | `buildPronounSystemHint` | System |
@@ -36,6 +36,13 @@
 | Estado de escena | `scenePhase` / intimacy | Chips + system de escena |
 | Resumen de chat | heurístico / rolling | Contexto de historial, no “facts” |
 | Clima / hora | settings weather + time layer | Solo si el turno lo pide |
+
+## Revisión y límites de contexto
+
+- Los snapshots se analizan recursivamente, también bajo `settingsStore.userMemory` y `persistedSettings.data.userMemory`.
+- Duplicados y contradicciones se comparan con normalización; facts de más de 1.200 caracteres generan un aviso de revisión. El reporte no incluye el texto de los recuerdos.
+- El análisis y la consistencia son vistas previas: no borran ni reescriben el perfil. La importación solo aplica tras confirmación explícita.
+- El máximo de almacenamiento de `INTIMACY_FIRST` no es un presupuesto de prompt: un hecho largo no se incluye en mensajes normales; la capa íntima decide cuándo recuperarlo.
 
 ## Visión
 

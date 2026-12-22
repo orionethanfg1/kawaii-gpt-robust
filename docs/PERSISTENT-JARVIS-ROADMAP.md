@@ -6,14 +6,22 @@
 **Baseline de ejecución B0:** `ce4374b7c25f83bf92a49e1d06bed3362ecacee8` (`v0.12.0-beta`), Windows 11 Pro build 26300, Node `v24.19.0`, npm `12.0.2`; árbol de trabajo limpio al iniciar.
 **Fuente de verdad para el objetivo persistente:** este documento. El código y las pruebas actuales mandan sobre cualquier estado aspiracional de otros documentos.
 
-**Estado vigente (2026-12-22, rev.kd):**
+**Estado vigente (2026-12-22, rev.ke):**
 - M0–M3 mantienen los estados detallados en [STATUS.md](./STATUS.md); M4 sigue abierto y M1 aún requiere E2E real con reinicio.
 - C1–C4 están integrados en el flujo actual. La continuación conserva la burbuja y el ID del asistente; rev.ka añade un gate para diferir memoria/estado relacional hasta tener el texto completo y usa el mensaje visible original del usuario, no la instrucción interna `[APP]`.
 - C5 requiere validar el aislamiento documental de extremo a extremo; C6 requiere smoke manual con límite de tokens bajo.
 - `ImageGenPanel` queda aislado de actualizaciones ajenas de chat/settings mediante selectores Zustand acotados.
 - **Archivos (B1-F, rev.kd):** navegación de un nivel por solicitud con paginación, solo en raíces administradas bajo `userData`; lectura explícita y limitada; mutaciones con preview/aprobación, y edición con diff completo y ticket ligado a hashes. Las pruebas unitarias e IPC focalizadas pasan; falta smoke E2E Electron y probar errores de disco. No incluye `trustedFileRoots`, acceso genérico al disco ni shell. Ver [STATUS.md](./STATUS.md), [JARVIS-AGENT.md](./JARVIS-AGENT.md) y [SMOKE-0.12.md](./SMOKE-0.12.md).
+- **Memoria (rev.ke):** `INTIMACY_*` se conserva en disco, pero solo se inyecta por la capa íntima autorizada; análisis de snapshots anidado y sin texto privado; precedencia store/espejo preserva timestamps. No hay limpieza automática: revisar el perfil y decidir cambios sigue siendo explícito.
 
 Las entradas fechadas de ejecución que siguen son evidencia histórica y pueden reflejar estados superados. Para decidir qué está vigente, prevalecen este bloque, [STATUS.md](./STATUS.md) y el código/tests del checkout actual.
+
+**Actualización de estado (2026-12-22, rev.ke):**
+- La auditoría local encontró una nota duplicada y un hecho privilegiado largo; no se guardó su contenido en el repo ni se modificó el perfil.
+- Se corrigió la inyección general de `INTIMACY_*`, que podía inflar turnos no íntimos; esos hechos quedan fuera de retrieval/anclas genéricas y conservan la ruta específica gateada.
+- El import-preview analiza ahora la estructura anidada del snapshot y alerta sobre duplicados normalizados, contradicciones y hechos largos sin exponer valores ni escribir cambios.
+- `partitionAssistantLikes` ya no reemplaza `updatedAt` durante una migración; la precedencia entre store y espejo vuelve a reflejar el timestamp persistido.
+- La revisión/limpieza en Ajustes sigue siendo de solo lectura hasta confirmación; no hay borrado automático de recuerdos.
 
 **Actualización de estado (2026-12-14, rev.js):**
 **Actualización de estado (2026-12-17, rev.jv):**

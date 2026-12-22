@@ -6,7 +6,6 @@
 import type { AssistantMemory } from './assistant-memory'
 import type { RelationshipState } from './dual-memory'
 import { buildIntimacyStagePromptRules } from './intimacy-stage'
-import { buildIntimacyMemoryPromptRules } from './intimacy-memory'
 
 function isEmptyMem(mem?: AssistantMemory | null): boolean {
   if (!mem) return true
@@ -179,13 +178,12 @@ export function selectAssistantMemoryForTurn(
 }
 
 /**
- * B5 / R1 — Stage-aware relationship rules (no fake intimacy on a hello).
+ * B5 / R1 — Relationship-stage guidance only; intimate memories use the gated turn layer.
  */
 export function buildRelationshipStageRules(
   rel?: RelationshipState | null,
   relationshipRole?: string,
-  adultOptIn?: boolean,
-  userFacts?: string[] | null
+  adultOptIn?: boolean
 ): string {
   const role = String(relationshipRole || '').trim()
   const lines: string[] = [
@@ -200,12 +198,6 @@ export function buildRelationshipStageRules(
       relationshipRole: role || undefined
     })
   )
-  const memBlock = buildIntimacyMemoryPromptRules({
-    facts: userFacts || undefined,
-    relationship: rel,
-    adultOptIn: Boolean(adultOptIn)
-  })
-  if (memBlock) lines.push(memBlock)
   if (role) {
     lines.push(
       'Rol aspiracional configurado: ' +

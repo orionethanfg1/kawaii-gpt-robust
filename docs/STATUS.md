@@ -3,7 +3,7 @@
 | Campo | Valor |
 |-------|--------|
 | Versión | **0.12.0-beta** |
-| Revisión | **rev.kd** |
+| Revisión | **rev.ke** |
 | Fuente de verdad del objetivo persistente | `docs/PERSISTENT-JARVIS-ROADMAP.md` |
 | Fecha de esta nota | 2026-12-22 |
 
@@ -11,8 +11,8 @@
 
 | Gate | Estado |
 |------|--------|
-| M0 snapshot export/import + confirm | **Cerrado** |
-| M1 pure (write-gate, forgotten, harness reinicio) | **Cerrado** (E2E Electron real **abierto**) |
+| M0 snapshot export/import + confirm | **Cerrado** (rev.ke: análisis recursivo/anónimo) |
+| M1 pure (write-gate, forgotten, harness reinicio) | **Cerrado** (rev.ke conserva `updatedAt` al migrar; E2E Electron real **abierto**) |
 | M2 pure + corpus + review queue/UI | **Cerrado** (ampliar corpus sigue siendo mejora continua) |
 | M3 retrieval tipado + cableado orquestador | **Cerrado** (rev.jo pure, **rev.jv** wire) |
 | M4 goals durables + iniciativa por objetivo | **Abierto** |
@@ -55,6 +55,14 @@ Antes de ampliar iniciativa o dar acceso a carpetas externas, cerrar el recorrid
 Los snapshots y notas de estado históricos anteriores a rev.kb se conservan como evidencia cronológica; para el estado actual se usa esta tabla y el encabezado vigente del roadmap.
 
 La suite automatizada cubre ahora la elegibilidad de memoria para respuestas incompletas/completadas y la selección del mensaje visible original en una continuación. Sigue pendiente validar el recorrido real de memoria en Electron con límite de tokens bajo y revisión del estado tras reinicio.
+
+## Auditoría memoria/contexto — rev.ke
+
+- Se comprobó localmente el perfil activo sin copiar contenido personal al repositorio. Se encontró una nota emocional duplicada y un hecho privilegiado largo; **no se editó ni borró ningún recuerdo**.
+- `INTIMACY_*` deja de viajar por el bloque general de relación, por retrieval tipado y por anclas fijadas. La memoria original permanece en disco y la inyección específica sigue condicionada por `DecisionPacket`.
+- El análisis de importación recorre fuentes anidadas (`settingsStore.userMemory` y `persistedSettings.data.userMemory`), normaliza duplicados/contradicciones y advierte hechos superiores a 1.200 caracteres. Es solo un aviso: no muestra el texto ni limpia datos.
+- La revisión de consistencia existente sigue siendo una vista previa; la recolección idle continúa pausada. La limpieza del perfil activo requiere decisión explícita del usuario.
+- Pruebas focalizadas de esta revisión: **50 aprobadas** en siete suites; una prueba de reglas de relación pasó por separado. No se ha repetido la suite completa ni el smoke Electron.
 
 ## Suite automatizada — revisión 0.12.0-beta
 

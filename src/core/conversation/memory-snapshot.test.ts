@@ -56,6 +56,42 @@ describe('analyzeMemorySnapshot', () => {
     expect(analysis.issues.some((i) => i.kind === 'duplicate')).toBe(true)
     expect(JSON.stringify(snapshot)).toBe(before) // no mutation
   })
+
+  it('finds nested quality issues without exposing memory text', async () => {
+    const longFact = `INTIMACY_FIRST:${'private narrative '.repeat(100)}`
+    const snapshot = await createMemorySnapshot({
+      appVersion: 'test',
+      sources: {
+        settingsStore: {
+          userMemory: {
+            facts: ['A short fact', longFact],
+            emotionalNotes: ['Needs quiet', ' needs   quiet '],
+            likes: ['café'],
+            dislikes: ['cafe']
+          }
+        },
+        persistedSettings: {
+          data: {
+            userMemory: {
+              factEntries: [{ text: longFact }]
+            }
+          }
+        }
+      }
+    })
+    const before = JSON.stringify(snapshot)
+    const analysis = analyzeMemorySnapshot(snapshot)
+
+    expect(analysis.hasDuplicates).toBe(true)
+    expect(analysis.hasContradictions).toBe(true)
+    expect(analysis.hasOversizedEntries).toBe(true)
+    expect(analysis.issues.some((issue) => issue.path.includes('emotionalNotes'))).toBe(true)
+    expect(
+      analysis.issues.some((issue) => issue.path.includes('persistedSettings.data.userMemory'))
+    ).toBe(true)
+    expect(JSON.stringify(analysis)).not.toContain('private narrative')
+    expect(JSON.stringify(snapshot)).toBe(before)
+  })
 })
 
 describe('verifyMemorySnapshot', () => {

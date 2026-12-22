@@ -624,8 +624,7 @@ export function partitionAssistantLikes(mem: AssistantMemory): AssistantMemory {
   return {
     ...mem,
     likes: dedupe(likes, 12),
-    relational: dedupe(relational, 12),
-    updatedAt: Date.now()
+    relational: dedupe(relational, 12)
   }
 }
 
