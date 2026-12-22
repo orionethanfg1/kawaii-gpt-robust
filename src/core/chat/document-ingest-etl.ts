@@ -11,6 +11,7 @@
  */
 
 import type { DocReadingState } from './document-reading-state'
+import { detectDocSeekIntent } from './document-read-remember'
 
 export type DocIngestPhase =
   | 'idle'
@@ -104,15 +105,49 @@ export function phaseFromDocState(
 
 /** System block for later turns: prefer canonical index over raw book. */
 export function buildCanonicalIndexBlock(
-  state: DocReadingState & { canonicalIndex?: string; ingestComplete?: boolean }
+  state: DocReadingState & {
+    canonicalIndex?: string
+    ingestComplete?: boolean
+    chapterMemories?: Array<{ index: number; title: string; facts?: string }>
+  },
+  userText = ''
 ): string {
   const idx = (state.canonicalIndex || '').trim()
-  if (!idx) return ''
+  const memories = state.chapterMemories || []
+  if (!idx && !memories.length) return ''
+  const seek = detectDocSeekIntent(userText)
+  let selected = memories.slice(0, 4)
+  if (seek.chapterNum != null) {
+    const chapterNum = seek.chapterNum
+    const exact = memories.find((chapter) => chapter.index === chapterNum - 1)
+    if (exact) selected = [exact]
+  } else if (seek.query) {
+    const tokens = seek.query
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((token) => token.length > 3)
+    const ranked = memories
+      .map((chapter) => {
+        const content = `${chapter.title} ${chapter.facts || ''}`.toLowerCase()
+        return {
+          chapter,
+          score: tokens.reduce((score, token) => score + Number(content.includes(token)), 0)
+        }
+      })
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 4)
+    if (ranked.length) selected = ranked.map((entry) => entry.chapter)
+  }
+  const memoryLines = selected.map(
+    (chapter) => `· #${chapter.index + 1} ${chapter.title}: ${(chapter.facts || '').slice(0, 180)}`
+  )
   return (
     `[DOC_INDEX canónico · ${state.fileName || 'documento'}]\n` +
-    'Usa este índice en lecturas posteriores. No re-inyectes el libro entero. ' +
-    'Si el usuario pide un capítulo ausente aquí, pide relectura puntual.\n' +
-    idx.slice(0, 2200)
+    'Usa solo esta memoria; no re-inyectes ni afirmes haber releído el libro. ' +
+    'Si falta el detalle solicitado, dilo y pide el archivo para una cita textual.\n' +
+    (idx ? idx.slice(0, 1700) : '[ÍNDICE PROVISIONAL DE MEMORIA]\n') +
+    (memoryLines.length ? `\n[MEMORIAS DE TRAMOS RELEVANTES]\n${memoryLines.join('\n')}` : '')
   )
 }
 

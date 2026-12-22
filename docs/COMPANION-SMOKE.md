@@ -51,6 +51,8 @@ Use una conversación/perfil de prueba. En Ajustes → Memoria, anote el estado 
 | 2 | «Busca en la web noticias de hoy» | Resultado con fuente o explicación honesta si no hay resultados; no inventar citas. | |
 | 3 | Adjunte un PDF/DOCX ficticio y pregunte por un dato concreto | Responde al contenido; la lectura es explícita/acotada y no reinicia una escena o conversación previa. | |
 | 4 | Envíe una solicitud larga y use Continuar cuando se corte | Misma burbuja/turno, continuación coherente, sin duplicar inicio ni memorizar el fragmento incompleto. | |
+| 5 | Adjunte un DOCX ficticio con varios capítulos y pida una opinión global | Solo una respuesta visible global; la memoria de capítulos y el índice se refinan en segundo plano si el LLM está disponible. | |
+| 6 | Pregunte «¿Qué dice el libro?» tras la ingesta; luego pruebe una cita explícita | La pregunta general usa memoria acotada y no reabre/extracta adjuntos históricos. La cita usa extracto disponible o solicita re-adjuntar; nunca inventa texto. | |
 
 ## Hallazgos históricos del usuario (no son resultados actuales)
 

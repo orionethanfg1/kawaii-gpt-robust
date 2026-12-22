@@ -13,11 +13,14 @@ import {
   essentialsFromDocState
 } from '@core/chat/document-reading-state'
 import {
+  detectDocSeekIntent,
+  explicitlyRequestsDocSource
+} from '@core/chat/document-read-remember'
+import {
   getDocReadingStatesForConv,
   upsertDocReadingStates
 } from './documentReadingStore'
 import { scheduleRefineDocRollingSummary } from './refineDocRollingSummary'
-import { useSettingsStore } from '@shared/lib/stores/settingsStore'
 
 export type DocumentTurnPathInput = {
   convId: string
@@ -71,14 +74,8 @@ export async function applyDocumentTurnPath(input: DocumentTurnPathInput): Promi
     /\[APP\].*(continuar la lectura del documento|continuaci[oó]n autom[aá]tica de lectura)/i.test(
       trimmed
     )
-  const refersToExistingDoc =
-    priorStates.length > 0 &&
-    /\b(lee(r|me|lo|la)?|lectura|repasa|revisa\s+el\s+(libro|documento)|abre\s+el\s+(libro|documento)|qu[eé]\s+dice\s+el\s+(libro|documento)|contin[uú]a\s+con\s+el\s+(libro|documento)|cap[ií]tulo\s+\d+|cap\.?\s*\d+|hasta\s+d[oó]nde|progreso\s+(de\s+)?lectura)\b/i.test(
-      trimmed
-    )
-  const bareContinue = /^(sigue|contin[uú]a|continuar)(\s+por\s+favor)?[.!…]?$/i.test(
-    trimmed.trim()
-  )
+  const docSeek = detectDocSeekIntent(trimmed)
+  const bareContinue = /^(sigue|contin[uú]a|continuar)(\s+por\s+favor)?[.!…]?$/i.test(trimmed.trim())
   const hasActiveReading = priorStates.some(
     (state) => !isDocReadingComplete(state) && !state.uiSuspended
   )
@@ -86,6 +83,7 @@ export async function applyDocumentTurnPath(input: DocumentTurnPathInput): Promi
     appDocContinue ||
     wantsAdvance ||
     (bareContinue && (Boolean(input.forceDocContinue) || hasActiveReading))
+  const explicitSourceRequest = explicitlyRequestsDocSource(trimmed)
   const hasImageThisTurn = Boolean(
     attachments?.some(
       (a) =>
@@ -95,13 +93,13 @@ export async function applyDocumentTurnPath(input: DocumentTurnPathInput): Promi
     )
   )
   const shouldHydrateDocumentSource =
-    !hasImageThisTurn && (hasDocAttachment || forceDocContinue || refersToExistingDoc)
+    !hasImageThisTurn && (hasDocAttachment || forceDocContinue || explicitSourceRequest)
   const docMemoryMention =
     /\b(cap[ií]tulo|tramo|documento|archivo|pdf|docx|p[aá]gina|libro|novela|lectura)\b/i.test(
       trimmed
     )
   const shouldPrepareDocument =
-    hasDocAttachment || forceDocContinue || refersToExistingDoc || docMemoryMention
+    hasDocAttachment || forceDocContinue || docSeek.seek || docMemoryMention
 
   if (!shouldPrepareDocument) return extraSystem
 
@@ -149,71 +147,6 @@ export async function applyDocumentTurnPath(input: DocumentTurnPathInput): Promi
           uniq.push(a)
         }
         docAtts = await hydrateAttachmentTextsFromDisk(uniq)
-        // Force full re-extract from original office when extract looks truncated
-        try {
-          const ensure = (window as unknown as {
-            kawaii?: {
-              filesEnsureDocExtract?: (p: {
-                sourcePath?: string
-                extractPath?: string
-                name?: string
-              }) => Promise<{
-                ok?: boolean
-                text?: string
-                extractPath?: string
-                totalChars?: number
-                repaired?: boolean
-              }>
-            }
-          }).kawaii?.filesEnsureDocExtract
-          if (typeof ensure === 'function' && docAtts?.length) {
-            const next = []
-            for (const a of docAtts) {
-              const textLen = String(a.textContent || '').length
-              const src = String((a as { sourceFilePath?: string }).sourceFilePath || a.filePath || '')
-              if (textLen > 800_000 && !/\.extract\.txt$/i.test(String(a.filePath || ''))) {
-                next.push(a)
-                continue
-              }
-              try {
-                const er = await ensure({
-                  sourcePath: src,
-                  extractPath: /\.extract\.txt$/i.test(String(a.filePath || ''))
-                    ? String(a.filePath)
-                    : undefined,
-                  name: a.name
-                })
-                if (er?.ok && er.text && er.text.length > textLen) {
-                  next.push({
-                    ...a,
-                    textContent: er.text,
-                    filePath: er.extractPath || a.filePath,
-                    sourceFilePath:
-                      (a as { sourceFilePath?: string }).sourceFilePath ||
-                      (/\.(docx|pdf)$/i.test(src) ? src : undefined)
-                  })
-                  if (er.repaired) {
-                    try {
-                      const { notifyUser } = await import('@shared/lib/notify')
-                      void notifyUser(
-                        'Extracto del libro ampliado',
-                        `Ahora ${er.totalChars || er.text.length} caracteres en app-context (antes incompleto).`,
-                        { kind: 'success', sticky: false, os: false }
-                      )
-                    } catch {
-                      /* */
-                    }
-                  }
-                } else next.push(a)
-              } catch {
-                next.push(a)
-              }
-            }
-            docAtts = next
-          }
-        } catch {
-          /* */
-        }
       } catch {
         try {
           const { hydrateAttachmentTextsFromDisk: hyd } = await import('@core/chat/document-attach')
@@ -271,12 +204,7 @@ export async function applyDocumentTurnPath(input: DocumentTurnPathInput): Promi
       // Full progressive inject only on explicit read / new attach — never because
       // a prior message still has textContent in history.
       const wantFullDoc =
-        !hasImageThisTurn &&
-        (hasFreshDoc ||
-          forceDocContinue ||
-          refersToExistingDoc ||
-          (wantsAdvance && priorStates.length > 0) ||
-          (contextTurnKind === 'doc_active' && (forceDocContinue || hasFreshDoc)))
+        !hasImageThisTurn && hasFreshDoc
 
       // Light memory/index ONLY when this turn is about the document (not every romantic chat)
       if (
@@ -290,12 +218,27 @@ export async function applyDocumentTurnPath(input: DocumentTurnPathInput): Promi
           )
           if (shouldInjectDocMemory(contextTurnKind)) {
             const { buildCanonicalIndexBlock } = await import('@core/chat/document-ingest-etl')
-            const mem = buildEvictedDocMemoryBlock(priorStates)
+            const query = trimmed.toLowerCase()
+            const namedMatches = priorStates.filter((state) => {
+              const fileStem = (state.fileName || '')
+                .replace(/\.[^.]+$/, '')
+                .toLowerCase()
+                .split(/[^a-z0-9áéíóúüñ]+/)
+                .filter((token) => token.length >= 4)
+              return fileStem.some((token) => query.includes(token))
+            })
+            const relevantStates = [...(namedMatches.length ? namedMatches : priorStates)]
+              .sort(
+                (a, b) =>
+                  (b.lastDocTurnAt || b.updatedAt || 0) - (a.lastDocTurnAt || a.updatedAt || 0)
+              )
+              .slice(0, namedMatches.length ? 2 : 1)
+            const mem = buildEvictedDocMemoryBlock(relevantStates, { maxSummaryChars: 600 })
             if (mem) {
               extraSystem = (extraSystem ? extraSystem + '\n\n' : '') + mem
             }
-            for (const ps of priorStates) {
-              const idxBlock = buildCanonicalIndexBlock(ps as never)
+            for (const ps of relevantStates) {
+              const idxBlock = buildCanonicalIndexBlock(ps, trimmed)
               if (idxBlock) {
                 extraSystem = (extraSystem ? extraSystem + '\n\n' : '') + idxBlock
               }
@@ -304,6 +247,14 @@ export async function applyDocumentTurnPath(input: DocumentTurnPathInput): Promi
         } catch {
           /* optional */
         }
+      }
+
+      if ((docSeek.seek || forceDocContinue) && !hasFreshDoc) {
+        extraSystem =
+          (extraSystem ? extraSystem + '\n\n' : '') +
+          '[FUENTE_DOCUMENTAL_NO_CARGADA] No se cargó el texto completo en este turno. ' +
+          'Responde solo con el índice/resumen de memoria ya disponible y deja claro si no contiene el detalle pedido. ' +
+          'Para citas o detalles textuales, pide que vuelvan a adjuntar el archivo; no afirmes haberlo releído.'
       }
 
       if (wantFullDoc) {

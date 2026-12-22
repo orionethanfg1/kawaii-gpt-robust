@@ -3,7 +3,7 @@
 | Campo | Valor |
 |-------|--------|
 | Versión | **0.12.0-beta** |
-| Revisión | **rev.ke** |
+| Revisión | **rev.kf** |
 | Fuente de verdad del objetivo persistente | `docs/PERSISTENT-JARVIS-ROADMAP.md` |
 | Fecha de esta nota | 2026-12-22 |
 
@@ -28,7 +28,7 @@
 
 | Track | Estado |
 |-------|--------|
-| D0–D3 documento/elenco | Cerrado |
+| D0–D3 documento/elenco | **rev.kf:** DOCX nuevos usan lectura y memoria por defecto; resumen de capítulo LLM en segundo plano e índice contextual sin reabrir la fuente por una mención genérica. Smoke manual pendiente. |
 | B1.1+ fakes/E2E regresión | Abierto (fallos baseline conversation conocidos) |
 | T conciencia temporal/clima | **Cerrado parcial→T3 (rev.jv session durable)** |
 | A actividades (ajedrez/aventura/resumen) | Planificado (no implementado) |
@@ -63,6 +63,13 @@ La suite automatizada cubre ahora la elegibilidad de memoria para respuestas inc
 - El análisis de importación recorre fuentes anidadas (`settingsStore.userMemory` y `persistedSettings.data.userMemory`), normaliza duplicados/contradicciones y advierte hechos superiores a 1.200 caracteres. Es solo un aviso: no muestra el texto ni limpia datos.
 - La revisión de consistencia existente sigue siendo una vista previa; la recolección idle continúa pausada. La limpieza del perfil activo requiere decisión explícita del usuario.
 - Pruebas focalizadas de esta revisión: **50 aprobadas** en siete suites; una prueba de reglas de relación pasó por separado. No se ha repetido la suite completa ni el smoke Electron.
+
+## Lectura documental — rev.kf
+
+- El DOCX nuevo pasa a ingesta `read_and_remember` aun si es pequeño. Las peticiones explícitas de lectura capítulo por capítulo y una lectura progresiva ya activa siguen en modo progresivo.
+- El chat recibe una sola instrucción de síntesis global. En segundo plano, el LLM puede refinar el resumen y las memorias MAP por capítulo con JSON validado; si la salida estructurada falla, no se corrompen los recuerdos existentes.
+- Las preguntas posteriores recuperan índice y tramos relacionados desde memoria. Mencionar «el libro» o preguntar qué dice no consulta adjuntos históricos ni llama a extracción. La fuente se reabre con relectura/cita explícita o continuación; el texto completo ya presente en el adjunto evita otra extracción.
+- Verificación: **21 pruebas focalizadas aprobadas** en tres suites y `npm run build` aprobado. `npm run typecheck` sigue fallando en diagnósticos de base fuera de este cambio; el smoke Electron queda pendiente.
 
 ## Suite automatizada — revisión 0.12.0-beta
 

@@ -35,6 +35,19 @@ Use `PASS`, `FAIL`, `BLOCKED` o `NOT RUN` por prueba. Adjunte logs y pasos para 
 4. Adjunte un documento de prueba con un dato ficticio único y pregunte por ese dato. Compruebe la respuesta contra el archivo y que no se vuelque el documento entero sin necesidad.
 5. Si el proveedor registra la petición, conserve solo el conteo/tamaño y el identificador de modelo; quite datos personales del log antes de compartirlo.
 
+### Lectura DOCX y memoria documental — rev.kf
+
+Use un perfil de prueba y un `.docx` ficticio de al menos dos capítulos, con nombres/detalles distintos por capítulo. Para comprobar el REDUCE de fondo, configure un modelo local disponible y espere a que el chat deje de generar; no active proveedores cloud solo para esta prueba.
+
+1. Adjunte el DOCX y pida una opinión general, por ejemplo: «Léelo y cuéntame qué te parece». Debe aparecer **una sola respuesta visible** con síntesis global; no una respuesta por capítulo ni una cadena de «continuar lectura».
+2. Espere a que el estado de ingesta indique listo. Si se inspeccionan logs locales, confirme una petición de chat de fondo para el REDUCE y, si el proveedor responde en JSON, no deben mostrarse sus datos estructurados como burbujas.
+3. Pregunte por un hecho de un capítulo concreto. Debe recuperar la memoria pertinente y no volver a enviar el documento entero; una pregunta de capítulo no equivale por sí sola a una orden de relectura.
+4. En una conversación de prueba, quite o renombre únicamente la copia ficticia original y pregunte «¿Qué dice el libro?». Debe responder desde el índice/resumen existente o reconocer el límite, sin error de archivo ni búsqueda de otro original por nombre.
+5. Pida una cita textual/relectura explícita. Si hay extracto legible guardado, se puede usar; si no hay fuente recuperable, debe pedir que se vuelva a adjuntar y no inventar una cita.
+6. Revise las peticiones del proveedor: la consulta general posterior debe llevar contexto de memoria acotado, no el texto completo. No comparta prompts, texto del libro, credenciales ni logs sin redactar.
+
+**Limpieza:** restaure el nombre de la copia ficticia si aún se necesita; borre solo los archivos temporales creados en el perfil de prueba.
+
 ## B1-F — Archivos en carpetas administradas
 
 ### Pruebas automatizadas

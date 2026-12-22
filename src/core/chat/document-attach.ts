@@ -3,13 +3,11 @@ import {
   progressiveSlice,
   parseReadingAdvance,
   splitIntoChapters,
-  PROGRESSIVE_SLICE_CHARS,
   effectiveProgressiveSliceChars
 } from './document-chunks'
 import {
   type DocReadingState,
   emptyDocReadingState,
-  makeSourceFingerprint,
   documentSourceChanged,
   makeContentFingerprint,
   markSliceRead,
@@ -89,6 +87,14 @@ function looksLikeReadableDocText(s: string): boolean {
   return printable / Math.max(sample.length, 1) > 0.85
 }
 
+function isUsableDocText(s: string): boolean {
+  const t = String(s || '').trim()
+  if (!t || t.startsWith('PK') || /\u0000/.test(t.slice(0, 200))) return false
+  const sample = t.slice(0, 800)
+  const printable = (sample.match(/[\x09\x0a\x0d\x20-\x7e\u00a0-\u024f\u1e00-\u1eff]/g) || []).length
+  return printable / Math.max(sample.length, 1) > 0.85
+}
+
 /** Candidate paths for a thinned attachment (original + .extract.txt in app-context). */
 function candidateTextPaths(filePath: string, fileName?: string): string[] {
   const path = String(filePath || '').trim()
@@ -152,19 +158,30 @@ export async function hydrateAttachmentTextsFromDisk(
     const path = (a.filePath || '').trim()
     const text = (a.textContent || '').trim()
     const name = a.name || ''
-    // Always try repair: find original office by name, rewrite .extract.txt if longer
-    if (typeof ensure === 'function' && (path || name)) {
+    if (
+      isUsableDocText(text) &&
+      !/…\[truncado:|extracto\s+(?:recortado|incompleto)/i.test(text)
+    ) {
+      out.push(a)
+      continue
+    }
+    const sourceFilePath = String(
+      (a as Attachment & { sourceFilePath?: string }).sourceFilePath || ''
+    ).trim()
+    const sourcePath =
+      sourceFilePath || (/\.(docx|pdf)$/i.test(path) ? path : undefined)
+    // Repair only from a known source; a filename alone can match an unrelated old upload.
+    if (typeof ensure === 'function' && sourcePath) {
       try {
         const extractPath = /\.extract\.txt$/i.test(path)
           ? path
           : path && !/\.(docx|pdf)$/i.test(path)
             ? path
             : undefined
-        const sourcePath = /\.(docx|pdf)$/i.test(path) ? path : undefined
         const er = await ensure({
           sourcePath,
           extractPath,
-          name: name || path
+          name: name || sourcePath
         })
         if (er?.ok && er.extractPath && typeof read === 'function') {
           const rr = await read(er.extractPath)
@@ -385,6 +402,8 @@ export function buildDocumentsWithState(
       const priorRem = state as DocReadingStateRemember
       const mode = shouldPreferReadAndRemember({
         totalChars: full.length,
+        fileName: d.name,
+        mimeType: d.mimeType,
         userMessage: opts?.userMessage,
         existing: priorRem
       })

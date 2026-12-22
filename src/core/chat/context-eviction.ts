@@ -3,7 +3,7 @@
  * ----------------------------------------
  * Active context = only what the *current turn* needs.
  * Long documents and past image pixels live on disk / memory layers and are
- * re-hydrated on demand (continuar lectura, seek, "qué decía el cap. X").
+ * re-hydrated only on explicit reread/citation or continue; chapter questions use saved memory.
  *
  * Does not replace progressive reading or read-and-remember — it gates when
  * their *full text* enters the system prompt.
@@ -80,7 +80,7 @@ export function shouldInjectFullDocument(kind: ContextTurnKind): boolean {
  * Compact memory block: progress + rolling summary — no chapter body.
  */
 export function buildEvictedDocMemoryBlock(
-  states: DocReadingState[] | null | undefined,
+  states: Array<DocReadingState & { ingestComplete?: boolean }> | null | undefined,
   opts?: { maxSummaryChars?: number }
 ): string {
   const list = (states || []).filter(Boolean)
@@ -122,7 +122,7 @@ export function buildEvictedDocMemoryBlock(
 
   lines.push(
     'Si el usuario cambia de tema (foto, charla, otra tarea), no arrastres capítulos enteros. ' +
-      'Si pregunta por un pasaje concreto o pide continuar, la app reinyectará el tramo.'
+      'Para una pregunta de capítulo usa el índice y el recuerdo pertinente. Solo una relectura/cita explícita o continuar carga la fuente.'
   )
   return lines.join('\n')
 }

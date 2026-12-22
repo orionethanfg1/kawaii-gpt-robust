@@ -1,3 +1,11 @@
+## 0.12.0-beta rev.kf
+
+- **Lectura DOCX:** los `.docx` nuevos usan `read_and_remember` por defecto; la lectura progresiva explícita y una sesión progresiva ya iniciada conservan su comportamiento.
+- **Resumen sin ruido en chat:** el turno visible pide una sola síntesis global. El REDUCE de fondo solicita JSON validable con resumen global y memorias breves por capítulo; el índice canónico se genera después de persistir esa refinación. Se marca el estado refinado para no repetir llamadas sin cambios y se protegen actualizaciones concurrentes.
+- **Memoria pertinente:** las consultas posteriores usan el índice y capítulos relevantes guardados, sin volver a inyectar el texto completo. Mencionar «el libro» o preguntar qué dice no abre por sí solo la extracción; releer/citar explícitamente sí puede abrir la fuente.
+- **Extracción controlada:** adjuntos con texto legible no se extraen otra vez; la reparación necesita una ruta de fuente conocida y deja de buscar originales solo por nombre.
+- **Verificación:** suites documentales/contexto focalizadas y build pasan; typecheck global continúa bloqueado por diagnósticos preexistentes, sin errores nuevos en los flujos de memoria documental tras la corrección de nullabilidad.
+
 ## 0.12.0-beta rev.ke
 
 - **Aislamiento de memoria íntima:** `INTIMACY_*` queda fuera de recuperación tipada y anclas generales; `buildRelationshipStageRules` ya no inyecta hechos. La memoria se conserva y solo la capa específica la añade cuando lo autoriza `DecisionPacket`.

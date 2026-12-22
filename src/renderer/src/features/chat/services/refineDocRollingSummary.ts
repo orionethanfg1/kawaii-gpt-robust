@@ -8,8 +8,9 @@ import { OllamaProvider, OpenAICompatibleProvider, type ChatProvider } from '@co
 import { useSettingsStore } from '@shared/lib/stores/settingsStore'
 import { orderCloudEndpoints } from '@core/models/cloud-rotation'
 import type { DocReadingState } from '@core/chat/document-reading-state'
-import { upsertDocReadingStates } from './documentReadingStore'
+import { getDocReadingStatesForConv, upsertDocReadingStates } from './documentReadingStore'
 import { shouldRunCanonicalSeed } from '@core/chat/document-ingest-etl'
+import { applyDocMemoryRefinement } from '@core/chat/document-read-remember'
 import { publishDocIngestJob } from './documentIngestUi'
 
 const inFlight = new Set<string>()
@@ -17,6 +18,32 @@ const inFlight = new Set<string>()
 /** Background refine must not block VRAM forever while chat uses the same model. */
 const REFINE_TIMEOUT_MS = 90_000
 const SEED_TIMEOUT_MS = 90_000
+
+function docReduceInputFingerprint(state: DocReadingState): string {
+  const memories = state as DocReadingState & {
+    chapterMemories?: Array<{ index: number; title?: string; facts?: string }>
+  }
+  const input = JSON.stringify({
+    fileName: state.fileName,
+    sourceFingerprint: state.sourceFingerprint,
+    totalChars: state.totalChars,
+    chapterIndex: state.chapterIndex,
+    chapterCount: state.chapterCount,
+    streamOffset: state.streamOffset,
+    rollingSummary: state.rollingSummary,
+    chapters: (memories.chapterMemories || []).slice(0, 40).map((chapter) => ({
+      index: chapter.index,
+      title: chapter.title,
+      facts: chapter.facts
+    }))
+  })
+  let hash = 2166136261
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return `${input.length}:${(hash >>> 0).toString(16)}`
+}
 
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -55,6 +82,8 @@ async function pickProvider(): Promise<{ provider: ChatProvider; model: string }
     if (openBase) {
       try {
         const oa = new OpenAICompatibleProvider({
+          id: 'local-doc-summary',
+          displayName: 'Local document summary',
           baseUrl: openBase,
           timeoutMs: Math.min(settings.localTimeoutMs || 60_000, 45_000)
         })
@@ -83,6 +112,8 @@ async function pickProvider(): Promise<{ provider: ChatProvider; model: string }
     for (const ep of endpoints.slice(0, 2)) {
       if (!ep.apiKey || !ep.model) continue
       const p = new OpenAICompatibleProvider({
+        id: ep.id,
+        displayName: ep.name,
         baseUrl: ep.baseUrl,
         apiKey: ep.apiKey,
         timeoutMs: Math.min(settings.cloudTimeoutMs || 60_000, 45_000)
@@ -146,6 +177,11 @@ export function scheduleRefineDocRollingSummary(states: DocReadingState[]): void
   if (!states?.length) return
   for (const st of states) {
     if (!st?.key) continue
+    const refinement = st as DocReadingState & { memoryRefinedInputFingerprint?: string }
+    if (refinement.memoryRefinedInputFingerprint === docReduceInputFingerprint(st)) {
+      scheduleCanonicalIndexSeed([st])
+      continue
+    }
     const i = pendingRefine.findIndex((x) => x.key === st.key)
     if (i >= 0) pendingRefine[i] = st
     else pendingRefine.push(st)
@@ -156,12 +192,15 @@ export function scheduleRefineDocRollingSummary(states: DocReadingState[]): void
 function scheduleRefineDocRollingSummaryNow(states: DocReadingState[]): void {
   if (!states?.length) return
   for (const st of states) {
-    if (!st?.key || !st.rollingSummary?.trim()) continue
+    if (!st?.key) continue
     // Allow early refine; complete ingest always eligible
     const complete =
       (st as { ingestComplete?: boolean }).ingestComplete === true ||
       st.chapterIndex >= (st.chapterCount || 1)
-    if (!complete && st.rollingSummary.length < 40) continue
+    if (!st.rollingSummary?.trim() || (!complete && st.rollingSummary.length < 40)) {
+      scheduleCanonicalIndexSeed([st])
+      continue
+    }
     if (inFlight.has(st.key)) continue
     inFlight.add(st.key)
     try {
@@ -179,10 +218,15 @@ function scheduleRefineDocRollingSummaryNow(states: DocReadingState[]): void {
     }
     void refineOne(st)
       .catch(() => null)
-      .finally(() => inFlight.delete(st.key))
+      .finally(() => {
+        inFlight.delete(st.key)
+        const latest = getDocReadingStatesForConv(st.convId).find((state) => state.key === st.key)
+        const sourceAdvanced =
+          latest && docReduceInputFingerprint(latest) !== docReduceInputFingerprint(st)
+        if (latest && sourceAdvanced) scheduleRefineDocRollingSummary([latest])
+        else scheduleCanonicalIndexSeed([latest || st])
+      })
   }
-  // ETL final: one canonical index when ingest complete
-  scheduleCanonicalIndexSeed(states)
 }
 
 async function refineOne(state: DocReadingState): Promise<void> {
@@ -204,57 +248,61 @@ async function refineOne(state: DocReadingState): Promise<void> {
     return
   }
 
-  const mems = (state as { chapterMemories?: Array<{ title?: string; facts?: string }> })
-    .chapterMemories
-  const memBit =
-    Array.isArray(mems) && mems.length
-      ? '\nMemoria por capítulo (MAP):\n' +
-        mems
-          .slice(-14)
-          .map((m) => `· ${m.title || '?'}: ${(m.facts || '').slice(0, 160)}`)
-          .join('\n')
-      : ''
+  const memories = state as DocReadingState & {
+    chapterMemories?: Array<{ index: number; title?: string; facts?: string }>
+  }
+  const chapterInputs = (memories.chapterMemories || []).slice(0, 40).map((chapter) => ({
+    index: chapter.index,
+    title: chapter.title || 'Tramo sin título',
+    mapFacts: (chapter.facts || '').slice(0, 220)
+  }))
   const complete =
     (state as { ingestComplete?: boolean }).ingestComplete === true ||
     state.chapterIndex >= (state.chapterCount || 1)
   const prompt =
-    'Eres el paso REDUCE de un map-reduce de lectura. ' +
-    'Entrada = hechos MAP (heurísticos o por capítulo). Salida = RESUMEN ÚNICO en español ' +
-    '(máx. 14 líneas o ~1100 caracteres) listo para que el asistente opine sin re-leer el libro. ' +
-    'Conserva nombres, lugares, giros y tono. PROHIBIDO inventar capítulos o hechos no listados. ' +
-    'Sin preámbulo ni markdown de sistema.\n\n' +
+    'Eres el paso REDUCE de una ingesta documental. A partir solo de los hechos MAP, ' +
+    'escribe un resumen global compacto y una memoria breve para cada capítulo recibido. ' +
+    'Conserva nombres, relaciones, lugares, giros y orden causal; no completes huecos ni inventes. ' +
+    'Devuelve SOLO JSON válido con forma {"summary":"...","chapters":[{"index":0,"summary":"..."}]}. ' +
+    'Los índices son cero-based y deben coincidir exactamente con la entrada. Resume cada capítulo ' +
+    'en una o dos frases, máximo 180 caracteres. El resumen global debe tener 500–1100 caracteres. ' +
+    'No incluyas texto fuera del JSON.\n\n' +
     `Archivo: ${state.fileName}\n` +
     `Progreso: ${complete ? 'LECTURA COMPLETA' : `tramo ${state.chapterIndex + 1}/${state.chapterCount}`}\n` +
-    `Títulos vistos: ${(state.readTitles || []).slice(-12).join(' · ')}\n` +
-    memBit +
-    `\n\nResumen / hechos MAP:\n${state.rollingSummary.slice(0, 3200)}`
+    `Resumen global MAP actual:\n${state.rollingSummary.slice(0, 2200)}\n` +
+    `Hechos MAP por capítulo:\n${JSON.stringify(chapterInputs)}`
 
   try {
     const result = await withTimeout(
       pick.provider.chat({
         model: pick.model,
         messages: [
-          { role: 'system', content: 'Responde solo con el resumen refinado, sin preámbulo.' },
+          { role: 'system', content: 'Devuelve solo el JSON solicitado. No añadas markdown ni preámbulo.' },
           { role: 'user', content: prompt }
         ],
         temperature: 0.3,
-        maxTokens: 700
+        maxTokens: 2600
       }),
       REFINE_TIMEOUT_MS,
       'doc_reduce'
     )
-    const text = String(result.content || '')
-      .trim()
-      .replace(/^```[\s\S]*?```/g, '')
-      .trim()
-    if (text.length < 40) return
-    const refined = text.slice(0, 1800)
+    const latest =
+      getDocReadingStatesForConv(state.convId).find((candidate) => candidate.key === state.key) ||
+      state
+    if (
+      docReduceInputFingerprint(latest) !== docReduceInputFingerprint(state)
+    ) {
+      return
+    }
+    const refined = applyDocMemoryRefinement(latest, String(result.content || ''))
+    if (!refined) return
+    const refinedAt = Date.now()
     upsertDocReadingStates([
       {
-        ...state,
-        rollingSummary: refined,
-        updatedAt: Date.now()
-      }
+        ...refined,
+        updatedAt: refinedAt,
+        memoryRefinedInputFingerprint: docReduceInputFingerprint(refined)
+      } as DocReadingState
     ])
     try {
       publishDocIngestJob({
@@ -340,7 +388,16 @@ export function scheduleCanonicalIndexSeed(states: DocReadingState[]): void {
     })
     void seedCanonical(st)
       .catch(() => null)
-      .finally(() => inFlight.delete(key))
+      .finally(() => {
+        inFlight.delete(key)
+        const latest = getDocReadingStatesForConv(st.convId).find((state) => state.key === st.key)
+        if (
+          latest &&
+          docReduceInputFingerprint(latest) !== docReduceInputFingerprint(st)
+        ) {
+          scheduleRefineDocRollingSummary([latest])
+        }
+      })
   }
 }
 
@@ -409,15 +466,22 @@ async function seedCanonical(state: DocReadingState): Promise<void> {
       return
     }
     const canonical = text.slice(0, 2000)
+    const latest =
+      getDocReadingStatesForConv(state.convId).find((candidate) => candidate.key === state.key) ||
+      state
+    if (docReduceInputFingerprint(latest) !== docReduceInputFingerprint(state)) {
+      return
+    }
+    const seededAt = Date.now()
     upsertDocReadingStates([
       {
-        ...state,
-        rollingSummary: state.rollingSummary?.trim()
-          ? state.rollingSummary
+        ...latest,
+        rollingSummary: latest.rollingSummary?.trim()
+          ? latest.rollingSummary
           : canonical.slice(0, 1400),
         canonicalIndex: canonical,
-        seedAt: Date.now(),
-        updatedAt: Date.now()
+        seedAt: seededAt,
+        updatedAt: seededAt
       } as DocReadingState
     ])
     publishDocIngestJob({

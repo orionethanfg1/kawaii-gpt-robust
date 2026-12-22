@@ -9,8 +9,7 @@
 import {
   progressiveSlice,
   splitIntoChapters,
-  effectiveProgressiveSliceChars,
-  type DocChapter
+  effectiveProgressiveSliceChars
 } from './document-chunks'
 import {
   emptyDocReadingState,
@@ -26,7 +25,7 @@ import { mergeDocEntityIndex } from './document-entity-index'
 export type DocChapterMemory = {
   index: number
   title: string
-  /** Compact facts from mapSliceToFacts */
+  /** Compact MAP facts, optionally refined into a chapter summary by the LLM. */
   facts: string
   /** Short quote anchors */
   anchors: string[]
@@ -41,6 +40,8 @@ export type DocReadingStateRemember = DocReadingState & {
   /** True after silent full pass */
   ingestComplete?: boolean
   chapterMemories?: DocChapterMemory[]
+  /** Input fingerprint of the latest successful LLM refinement. */
+  memoryRefinedInputFingerprint?: string
 }
 
 const DEFAULT_LARGE_DOC_CHARS = 28_000
@@ -48,6 +49,8 @@ const DEFAULT_LARGE_DOC_CHARS = 28_000
 /** Prefer read_and_remember for large full documents on first pass. */
 export function shouldPreferReadAndRemember(opts: {
   totalChars: number
+  fileName?: string
+  mimeType?: string
   userMessage?: string
   forceMode?: DocReadMode
   /** Existing state already progressive mid-book */
@@ -71,6 +74,12 @@ export function shouldPreferReadAndRemember(opts: {
     return 'progressive'
   }
   if (opts.existing?.mode === 'read_and_remember' || opts.existing?.ingestComplete) {
+    return 'read_and_remember'
+  }
+  if (
+    /\.docx$/i.test(String(opts.fileName || '')) ||
+    /wordprocessingml/i.test(String(opts.mimeType || ''))
+  ) {
     return 'read_and_remember'
   }
   if (opts.totalChars >= DEFAULT_LARGE_DOC_CHARS) return 'read_and_remember'
@@ -104,7 +113,10 @@ export function ingestDocumentOffline(
   state.mode = 'read_and_remember'
   state.chapterCount = chapters.length
   state.totalChars = full.length
-  state.chapterMemories = Array.isArray(state.chapterMemories) ? [...state.chapterMemories] : []
+  const chapterMemories = Array.isArray(state.chapterMemories)
+    ? [...state.chapterMemories]
+    : []
+  state.chapterMemories = chapterMemories
 
   // If already complete, return as-is
   if (state.ingestComplete && state.chapterMemories.length >= Math.min(chapters.length, 1)) {
@@ -132,7 +144,7 @@ export function ingestDocumentOffline(
     for (let i = slice.chapterIndex; i <= slice.lastChapterIndex; i++) {
       const ch = chapters[i]
       if (!ch) continue
-      const existing = state.chapterMemories.find((m) => m.index === i)
+      const existing = chapterMemories.find((m) => m.index === i)
       if (existing) {
         existing.visits = (existing.visits || 1) + 1
         if (facts && facts.length > (existing.facts || '').length) existing.facts = facts
@@ -141,7 +153,7 @@ export function ingestDocumentOffline(
         }
         existing.anchors = existing.anchors.slice(0, 5)
       } else {
-        state.chapterMemories.push({
+        chapterMemories.push({
           index: i,
           title: ch.title || `Tramo ${i + 1}`,
           facts: mapSliceToFacts(ch.text.slice(0, maxSlice), [ch.title]),
@@ -159,7 +171,7 @@ export function ingestDocumentOffline(
       sliceBody: slice.body
     }) as DocReadingStateRemember
     state.mode = 'read_and_remember'
-    state.chapterMemories = state.chapterMemories
+    state.chapterMemories = chapterMemories
     state.rollingSummary = reduceRollingSummary(state.rollingSummary, facts, maxSum)
 
     idx = nextCursor
@@ -199,21 +211,80 @@ export function buildDocumentMemoryIndexBlock(state: DocReadingStateRemember): s
   )
   if (state.rollingSummary?.trim()) {
     lines.push('[RESUMEN_ROLLING]')
-    lines.push(state.rollingSummary.trim().slice(0, 5000))
+    lines.push(state.rollingSummary.trim().slice(0, 2200))
   }
   if (mems.length) {
     lines.push('[INDICE_TRAMOS] (usa estos recuerdos; no inventes capítulos fuera de la lista)')
-    for (const m of mems.slice(0, 40)) {
-      const a = (m.anchors || []).slice(0, 2).join(' | ')
+    for (const m of mems.slice(0, 12)) {
+      const a = (m.anchors || []).slice(0, 1).join(' | ')
       lines.push(
         `· #${m.index + 1} ${m.title}` +
           (m.visits > 1 ? ` (releído×${m.visits})` : '') +
-          (a ? `\n  anclas: ${a}` : '') +
-          (m.facts ? `\n  ${m.facts.slice(0, 400)}` : '')
+          (a ? `\n  ancla: ${a.slice(0, 80)}` : '') +
+          (m.facts ? `\n  ${m.facts.slice(0, 120)}` : '')
       )
     }
   }
   return lines.join('\n')
+}
+
+/** Apply a validated background LLM refinement without losing unreturned chapters. */
+export function applyDocMemoryRefinement(
+  state: DocReadingStateRemember,
+  raw: string
+): DocReadingStateRemember | null {
+  const response = String(raw || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim()
+  if (response.length < 40) return null
+
+  let payload: unknown
+  try {
+    payload = JSON.parse(response)
+  } catch {
+    const start = response.indexOf('{')
+    const end = response.lastIndexOf('}')
+    if (start >= 0 && end > start) {
+      try {
+        payload = JSON.parse(response.slice(start, end + 1))
+      } catch {
+        payload = undefined
+      }
+    }
+  }
+
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    if (/^[\[{]/.test(response)) return null
+    return { ...state, rollingSummary: response.slice(0, 1800) }
+  }
+
+  const record = payload as Record<string, unknown>
+  const summary = typeof record.summary === 'string' ? record.summary.trim() : ''
+  const chapterUpdates = Array.isArray(record.chapters) ? record.chapters : []
+  const updates = new Map<number, string>()
+  for (const entry of chapterUpdates) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const chapter = entry as Record<string, unknown>
+    const index = Number(chapter.index)
+    const text = typeof chapter.summary === 'string' ? chapter.summary.trim() : ''
+    if (Number.isInteger(index) && index >= 0 && text.length >= 20) {
+      updates.set(index, text.slice(0, 180))
+    }
+  }
+
+  const chapterMemories = (state.chapterMemories || []).map((memory) => {
+    const refined = updates.get(memory.index)
+    return refined ? { ...memory, facts: refined } : memory
+  })
+  if (summary.length < 40 && !updates.size) return null
+  return {
+    ...state,
+    rollingSummary:
+      summary.length >= 40 ? summary.slice(0, 1800) : state.rollingSummary,
+    chapterMemories
+  }
 }
 
 /**
@@ -226,13 +297,13 @@ export function buildReadAndRememberOpinionBlock(opts: {
   const name = opts.fileName || opts.state.fileName || 'documento'
   const index = buildDocumentMemoryIndexBlock(opts.state)
   const rules =
-    '[MODO_LEER_Y_RECORDAR] Ya se indexó el documento en memoria (mapa de tramos + resumen). ' +
-    'Da UNA respuesta en personaje sobre el conjunto:\n' +
-    '- Qué es el texto, tono general e impresión personal.\n' +
-    '- 3–6 detalles concretos de tramos del índice (sin inventar capítulos no listados).\n' +
-    '- Qué te enganchó o no; una pregunta suave si cabe.\n' +
+    '[MODO_LEER_Y_RECORDAR] Ya se procesó el documento en memoria. Escribe UN solo resumen global y natural; ' +
+    'no hagas un resumen ni una respuesta por capítulo:\n' +
+    '- Sintetiza de qué trata, el tono y la impresión general en unos 180–300 palabras.\n' +
+    '- Usa solo unos pocos detalles concretos del índice; no enumeres todos los capítulos.\n' +
+    '- Cierra con una observación general o una pregunta suave si cabe.\n' +
     '- NO digas «continúa la lectura» ni pidas «sigue» para avanzar tramos: la ingesta ya ocurrió.\n' +
-    '- Si el usuario más tarde pregunta por un pasaje concreto, la app puede re-leer ese tramo.\n' +
+    '- Para preguntas posteriores usa la memoria del tramo pertinente; solo una relectura/cita explícita carga la fuente.\n' +
     '- Prohibido markdown de títulos (# ##); párrafos naturales.\n' +
     `- Archivo: «${name}».`
 
@@ -252,16 +323,26 @@ export function detectDocSeekIntent(userText: string): {
     return { seek: true, chapterNum: parseInt(cap[1], 10), query: t.slice(0, 200) }
   }
   if (
-    /\b(qu[eé]\s+(pasaba|dec[ií]a|sucedi[oó]|ocurri[oó])|c[oó]mo\s+(era|terminaba|empezaba)|recuerdas?\s+(el|la|cuando|ese|esa)|en\s+el\s+libro|del\s+documento|esa\s+escena|aquel\s+pasaje)\b/i.test(
-      t
-    )
+    /\b(c[ií]tame|cita\s+textual|l[eé]eme\s+(el|la|ese)|relee|re-?lee)\b/i.test(t)
   ) {
     return { seek: true, query: t.slice(0, 240) }
   }
-  if (/\b(c[ií]tame|cita\s+textual|l[eé]eme\s+(el|la|ese)|relee|re-?lee)\b/i.test(t)) {
+  const documentReference = /\b(libro|documento|novela|archivo|pdf|docx)\b/i.test(t)
+  const specificQuestion =
+    /\b(qu[eé]\s+(?:pasaba|dec[ií]a|sucedi[oó]|ocurri[oó]|dice|mencionaba)|c[oó]mo\s+(?:era|terminaba|empezaba|se\s+llamaba)|cu[aá]ndo\s+(?:ocurri[oó]|pas[oó])|d[oó]nde\s+(?:ocurri[oó]|estaba)|qui[eé]n\s+(?:era|dijo|hizo)|recuerdas?\s+(?:el|la|cuando|ese|esa))\b/i.test(
+      t
+    )
+  if (documentReference && specificQuestion) {
     return { seek: true, query: t.slice(0, 240) }
   }
   return { seek: false }
+}
+
+/** Only explicit reread/citation requests should reopen a stored source file. */
+export function explicitlyRequestsDocSource(userText: string): boolean {
+  return /\b(relee|re-?lee|vuelve\s+a\s+leer|c[ií]tame|cita\s+textual|transcribe|texto\s+exacto|fragmento\s+literal|lee\s+(?:el|la)?\s*(?:cap[ií]tulo|parte|secci[oó]n))\b/i.test(
+    String(userText || '')
+  )
 }
 
 export type DocSeekResult = {
