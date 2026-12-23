@@ -15,6 +15,7 @@ describe('user-memory LLM review', () => {
       false
     )
     expect(shouldReviewUserMemoryText('x'.repeat(1201))).toBe(false)
+    expect(shouldReviewUserMemoryText('Mi fruta favorita es el mango.')).toBe(true)
   })
 
   it('asks for conservative JSON and parses fenced model output', () => {
@@ -61,6 +62,14 @@ describe('user-memory LLM review', () => {
       'En este roleplay me gusta el café y me llamo Nahum.'
     )
     expect(scene).toEqual({})
+  })
+
+  it('accepts a categorized fruit favorite when it is stated explicitly', () => {
+    const patch = sanitizeUserMemoryExtract(
+      { favorites: ['mango'] },
+      'Mi fruta favorita es el mango.'
+    )
+    expect(patch.favorites).toEqual(['mango'])
   })
 
   it('does not rewrite facts already captured by deterministic extraction', () => {

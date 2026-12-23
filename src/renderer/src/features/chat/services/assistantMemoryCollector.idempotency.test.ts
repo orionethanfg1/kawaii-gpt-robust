@@ -94,7 +94,26 @@ describe('assistant memory turn receipt persistence', () => {
       forcePersistAssistantMemory(
         {
           ...fakeStore.settings.assistantMemory,
-          likes: ['el café de olla']
+          preferredNames: ['Mi vida'],
+          preferredNameEntries: [
+            {
+              id: 'name-1',
+              text: 'Mi vida',
+              at: 1,
+              sourceRef: { kind: 'conversation', conversationId: 'conversation-1' }
+            },
+            { id: 'stale-name', text: 'Niamh', at: 2 }
+          ],
+          likes: ['el café de olla'],
+          preferenceEntries: [
+            {
+              id: 'preference-1',
+              text: 'el café de olla',
+              at: 1,
+              sourceRef: { kind: 'conversation', conversationId: 'conversation-1' }
+            },
+            { id: 'stale-preference', text: 'té verde', at: 2 }
+          ]
         } as never,
         receipt
       )
@@ -105,6 +124,16 @@ describe('assistant memory turn receipt persistence', () => {
     expect(fakeStore.patches[0]).toHaveProperty('assistantMemoryTurnReceipts', [receipt])
     const persisted = JSON.parse(localStorage.getItem('kawaii-settings-v2') || '{}')
     expect(persisted.state.settings.assistantMemory.likes).toEqual(['el café de olla'])
+    expect(persisted.state.settings.assistantMemory.preferenceEntries).toMatchObject([
+      { id: 'preference-1', text: 'el café de olla' }
+    ])
+    expect(persisted.state.settings.assistantMemory.preferredNameEntries).toMatchObject([
+      {
+        id: 'name-1',
+        text: 'Mi vida',
+        sourceRef: { kind: 'conversation', conversationId: 'conversation-1' }
+      }
+    ])
     expect(persisted.state.settings.assistantMemoryTurnReceipts).toEqual([receipt])
   })
 
@@ -121,6 +150,8 @@ describe('assistant memory turn receipt persistence', () => {
     const { runAssistantMemoryCollector } = await import('./assistantMemoryCollector')
     const options = {
       userText: '¿Qué te gusta tomar?',
+      conversationId: 'conversation-1',
+      assistantMessageId: 'assistant-3',
       turnReceipt: 'assistant-memory:v1:conversation-1:turn-3'
     }
 
@@ -131,6 +162,16 @@ describe('assistant memory turn receipt persistence', () => {
     expect(first?.persisted).toBe(true)
     expect(second).toBeNull()
     expect(fakeStore.settings.assistantMemoryTurnReceipts).toEqual([options.turnReceipt])
+    expect(fakeStore.settings.assistantMemory.preferenceEntries).toMatchObject([
+      {
+        text: expect.stringMatching(/café de olla/i),
+        sourceRef: {
+          kind: 'conversation',
+          conversationId: options.conversationId,
+          messageId: options.assistantMessageId
+        }
+      }
+    ])
     expect(fakeStore.patches).toHaveLength(1)
   })
 

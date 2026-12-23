@@ -328,7 +328,15 @@ async function refineOne(state: DocReadingState): Promise<void> {
         const prev = useSettingsStore.getState().settings
         const ep = appendEpisode(prev.memoryEpisodes as never, {
           summary: `Terminasteis de leer «${String(title).slice(0, 60)}» juntos.`,
-          tags: ['document', 'libro', 'lectura', String(title).toLowerCase().slice(0, 20)]
+          tags: ['document', 'libro', 'lectura', String(title).toLowerCase().slice(0, 20)],
+          conversationId: state.convId,
+          sourceRef: {
+            kind: 'document',
+            conversationId: state.convId,
+            documentKey: state.key,
+            fingerprint: state.sourceFingerprint,
+            section: 'completion'
+          }
         })
         const am = applyGrowthMilestone(prev.assistantMemory, {
           type: 'document_finished',

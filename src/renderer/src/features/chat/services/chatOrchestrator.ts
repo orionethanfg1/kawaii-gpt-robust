@@ -548,10 +548,25 @@ export async function sendChatMessage(options: {
   )
 
   const histLen = Array.isArray(options.history) ? options.history.length : 0
+  const memoryContextText = (options.history || [])
+    .slice(-6)
+    .filter((message) => message.role === 'user' || message.role === 'assistant')
+    .map((message) => {
+      const content = typeof message.content === 'string' ? message.content.slice(-600) : ''
+      return content ? `${message.role}: ${content}` : ''
+    })
+    .filter(Boolean)
+    .join('\n')
+    .slice(-2400)
   const userMemPrompt = buildSelectiveUserMemoryPrompt(
     settings.userMemory,
     typeof userContent === "string" ? userContent : "",
-    { messageCount: histLen, longChat: histLen >= 16, includeIdentity: false }
+    {
+      messageCount: histLen,
+      longChat: histLen >= 16,
+      includeIdentity: false,
+      contextText: memoryContextText
+    }
   )
   const continuityPrompt = buildRelationshipContinuityBlock(
     settings.userMemory,

@@ -6,6 +6,7 @@
 import type { AssistantMemory } from './assistant-memory'
 import type { RelationshipState } from './dual-memory'
 import { buildIntimacyStagePromptRules } from './intimacy-stage'
+import { isAssistantSelfAsk, isGreetingOnly } from './memory-query-intent'
 
 function isEmptyMem(mem?: AssistantMemory | null): boolean {
   if (!mem) return true
@@ -18,17 +19,6 @@ function isEmptyMem(mem?: AssistantMemory | null): boolean {
     (mem.voiceNotes?.length || 0) +
     (mem.relational?.length || 0)
   return n === 0
-}
-
-function isSelfAsk(userText?: string): boolean {
-  const q = String(userText || '').toLowerCase()
-  if (!q || q.length < 4) return false
-  if (/\b(te gusta|te gustan|te encanta|te apasiona|disfrutas|prefieres)\b/i.test(q)) return true
-  if (/\b(qu[eé]|algo|cu[aá]l(?:es)?)\b.{0,40}\b(guste|gustan|encante|apasiona)\b.{0,20}\b(a ti|tuy[oa]|tuyo|tuya)\b/i.test(q)) return true
-  if (/\b(tus gustos|tu favorito|lo que a ti|sobre ti)\b/i.test(q)) return true
-  if (/\bdime algo que te guste\b/i.test(q)) return true
-  if (/\bcu[eé]ntame algo m[aá]s que te guste\b/i.test(q)) return true
-  return false
 }
 
 function tokens(q: string): string[] {
@@ -85,8 +75,8 @@ export function selectAssistantMemoryForTurn(
   userText?: string
 ): SelectiveAssistantContext {
   const q = String(userText || '').trim()
-  const selfAsk = isSelfAsk(q)
-  const greetingOnly = q.length > 0 && q.length < 14
+  const selfAsk = isAssistantSelfAsk(q)
+  const greetingOnly = isGreetingOnly(q)
   const bondTurn =
     /\b(apodo|ll[aá]mame|c[oó]mo me (?:dices|llamas)|cari[nñ]o|amor|novia|novio|nosotros|juntos|contigo)\b/i.test(
       q

@@ -1,6 +1,17 @@
 import { extractFavorites, favoritesToStrings, mergeFavoriteStrings } from './favorites'
 import { selectAssistantMemoryForTurn } from './selective-memory-context'
 import { compactStringList, isNearDuplicatePhrase } from './assistant-memory-compact'
+import { isAssistantSelfAsk } from './memory-query-intent'
+import { createMemoryRecordId, type MemorySourceReference } from './memory-source-reference'
+
+export type AssistantMemoryEntry = {
+  id: string
+  text: string
+  at: number
+  sourceRef?: MemorySourceReference
+}
+export type AssistantPreferenceEntry = AssistantMemoryEntry
+export type AssistantPreferredNameEntry = AssistantMemoryEntry
 
 /**
  * M0 — Assistant-side memory (character individuality, not the user).
@@ -25,6 +36,10 @@ export type AssistantMemory = {
   likes?: string[]
   /** Cosas favoritas explícitas (color, comida, …) */
   favorites?: string[]
+  /** Source-linked metadata for new assistant preference records. */
+  preferenceEntries?: AssistantPreferenceEntry[]
+  /** Source-linked metadata for names recovered from chat history. */
+  preferredNameEntries?: AssistantPreferredNameEntry[]
   dislikes?: string[]
   habits?: string[]
   /** Soft limits: "no doy consejos médicos", etc. */
@@ -49,6 +64,8 @@ export function emptyAssistantMemory(): AssistantMemory {
     growthNotes: [],
     likes: [],
     favorites: [],
+    preferenceEntries: [],
+    preferredNameEntries: [],
     dislikes: [],
     habits: [],
     boundaries: [],
@@ -66,6 +83,8 @@ export function isAssistantMemoryEmpty(mem?: AssistantMemory | null): boolean {
     (mem.growthNotes?.length || 0) +
     (mem.likes?.length || 0) +
     (mem.favorites?.length || 0) +
+    (mem.preferenceEntries?.length || 0) +
+    (mem.preferredNameEntries?.length || 0) +
     (mem.dislikes?.length || 0) +
     (mem.habits?.length || 0) +
     (mem.boundaries?.length || 0) +
@@ -137,6 +156,15 @@ export function mergeAssistantMemory(
     growthNotes: dedupe([...(base.growthNotes || []), ...(patch.growthNotes || [])], 10),
     likes: dedupe([...(base.likes || []), ...(patch.likes || [])], 8),
     favorites: dedupe([...(base.favorites || []), ...(patch.favorites || [])], 10),
+    preferenceEntries: mergeAssistantMemoryEntries(
+      base.preferenceEntries || [],
+      patch.preferenceEntries || []
+    ),
+    preferredNameEntries: mergeAssistantMemoryEntries(
+      base.preferredNameEntries || [],
+      patch.preferredNameEntries || [],
+      12
+    ),
     dislikes: dedupe([...(base.dislikes || []), ...(patch.dislikes || [])], 6),
     habits: dedupe([...(base.habits || []), ...(patch.habits || [])], 6),
     boundaries: dedupe([...(base.boundaries || []), ...(patch.boundaries || [])], 6),
@@ -147,28 +175,36 @@ export function mergeAssistantMemory(
   return sanitizeAssistantMemoryLists(merged)
 }
 
+export function mergeAssistantMemoryEntries(
+  current: AssistantMemoryEntry[],
+  incoming: AssistantMemoryEntry[],
+  max = 40
+): AssistantMemoryEntry[] {
+  const entries = new Map<string, AssistantMemoryEntry>()
+  for (const entry of [...current, ...incoming]) {
+    const text = String(entry.text || '').trim()
+    if (!text) continue
+    const key = text.toLowerCase()
+    const previous = entries.get(key)
+    entries.set(key, {
+      ...previous,
+      ...entry,
+      id: entry.id || previous?.id || createMemoryRecordId('assistant'),
+      at: entry.at || previous?.at || Date.now(),
+      ...(entry.sourceRef || previous?.sourceRef
+        ? { sourceRef: entry.sourceRef || previous?.sourceRef }
+        : {}),
+      text
+    })
+  }
+  return [...entries.values()].slice(-max)
+}
+
 /** Short system block — assistant identity only */
 /** User is asking about the assistant's own tastes / self (not the user's). */
 export function asksAboutAssistantSelf(userText?: string): boolean {
-  const q = String(userText || '').toLowerCase()
-  if (!q || q.length < 4) return false
-  // Explicit "you / to you" preference questions
-  if (
-    /\b(te gusta|te gustan|te encanta|te apasiona|disfrutas|prefieres)\b/i.test(q)
-  ) {
-    return true
-  }
-  if (
-    /\b(qu[eé]|algo|cu[aá]l(?:es)?)\b.{0,40}\b(guste|gustan|encante|apasiona)\b.{0,20}\b(a ti|tuy[oa]|tuyo|tuya)\b/i.test(
-      q
-    )
-  ) {
-    return true
-  }
-  if (/\b(tus gustos|tu favorito|lo que a ti|sobre ti)\b/i.test(q)) return true
-  if (/\bdime algo que te guste\b/i.test(q)) return true
-  if (/\bc[oó]mo te gusta que te (llamen|diga|digan)\b/i.test(q)) return true
-  return false
+  const q = String(userText || '')
+  return isAssistantSelfAsk(q) || /\bc[oó]mo te gusta que te (llamen|diga|digan)\b/i.test(q)
 }
 
 /**

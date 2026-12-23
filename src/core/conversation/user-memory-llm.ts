@@ -8,7 +8,7 @@ import {
 } from './user-memory'
 
 const EXPLICIT_MEMORY_SIGNAL =
-  /\b(me llamo|mi nombre(?: real)? es|ll[aá]mame|prefiero que me (?:digas|llames)|me gusta|me encantan?|prefiero|no me gusta|odio|detesto|mi favorito|mi favorita|mi meta|mi objetivo|estoy enfocado|estoy centrado|mi hermana|mi hermano|mi amigo|mi amiga|mi pareja|mi novio|mi novia|recuerda|no olvides|a partir de ahora|en futuras ocasiones|mi hobby|en mi tiempo libre|vivo en|resido en|trabajo como|soy de)\b/i
+  /\b(me llamo|mi nombre(?: real)? es|ll[aá]mame|prefiero que me (?:digas|llames)|me gusta|me encantan?|prefiero|no me gusta|odio|detesto|mi\s+(?:(?:fruta|color|comida|pel[ií]cula|serie|canci[oó]n)\s+)?favorit[oa]|mi meta|mi objetivo|estoy enfocado|estoy centrado|mi hermana|mi hermano|mi amigo|mi amiga|mi pareja|mi novio|mi novia|recuerda|no olvides|a partir de ahora|en futuras ocasiones|mi hobby|en mi tiempo libre|vivo en|resido en|trabajo como|soy de)\b/i
 
 export function shouldReviewUserMemoryText(userText: string): boolean {
   const text = String(userText || '').trim()
@@ -142,9 +142,8 @@ export function sanitizeUserMemoryExtract(
       text
     ) && !/\bme gusta que me (?:digas|llames)\b/i.test(text)
   const explicitDislike = /\b(no me gusta|odio|detesto|no soporto)\b/i.test(text)
-  const explicitFavorite = /\bmi (?:color |comida |pel[ií]cula |serie |canci[oó]n )?favorit[oa]\b/i.test(
-    text
-  )
+  const explicitFavorite =
+    /\bmi\s+(?:(?:fruta|color|comida|pel[ií]cula|serie|canci[oó]n)\s+)?favorit[oa]\b/i.test(text)
   const explicitGoal = /\b(mi meta|mi objetivo|estoy enfocado|estoy centrado|mi proyecto)\b/i.test(
     text
   )

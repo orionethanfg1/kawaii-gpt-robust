@@ -18,7 +18,10 @@ import { maybeNotifyModelRefusal } from './modelRefusalTip'
 import { finalizeAssistantReply } from '@core/chat/assistant-reply-pipeline'
 import { inferAssistantGender } from '@core/character/pronouns'
 import { runAssistantMemoryCollector } from './assistantMemoryCollector'
-import { scheduleUserMemoryLlmReview } from './userMemoryLlmReviewer'
+import {
+  findUserMemoryReviewContext,
+  scheduleUserMemoryLlmReview
+} from './userMemoryLlmReviewer'
 import { syncRelationshipFromTurn } from './relationshipSync'
 import {
   extractUserMood,
@@ -63,12 +66,12 @@ export function finalizeCompletedAssistantReply(
 ): PostReplyFinalizeResult {
   const { convId, assistantId, userText } = args
   const orchestratorReply = String(args.orchestratorContent || '')
-  const storedReply = String(
-    useChatStore
-      .getState()
-      .conversations.find((conversation) => conversation.id === convId)
-      ?.messages.find((message) => message.id === assistantId)?.content || ''
-  )
+  const conversation = useChatStore
+    .getState()
+    .conversations.find((item) => item.id === convId)
+  const conversationMessages = conversation?.messages || []
+  const storedAssistantMessage = conversationMessages.find((message) => message.id === assistantId)
+  const storedReply = String(storedAssistantMessage?.content || '')
   const inputReply = storedReply.length > orchestratorReply.length ? storedReply : orchestratorReply
   const inputReplyComplete = isReplyCompleteForMemory(inputReply, {
     finishReason: args.finishReason,
@@ -251,7 +254,12 @@ export function finalizeCompletedAssistantReply(
                   '.',
                 tags: ['intimacy', 'first', 'hito'],
                 conversationId: convId,
-                conversationTitle: conv?.title
+                conversationTitle: conv?.title,
+                sourceRef: {
+                  kind: 'conversation',
+                  conversationId: convId,
+                  messageId: assistantId
+                }
               }
             )
             useSettingsStore.getState().update({
@@ -458,7 +466,7 @@ export function finalizeCompletedAssistantReply(
 
   if (replyCompleteForMemory) {
     try {
-      syncRelationshipFromTurn(userText, finalText || rawText)
+      syncRelationshipFromTurn(userText, finalText || rawText, { conversationId: convId })
     } catch {
       /* ignore */
     }
@@ -504,6 +512,8 @@ export function finalizeCompletedAssistantReply(
       const turnReceipt = createAssistantMemoryTurnReceipt(convId, assistantId)
       const result = runAssistantMemoryCollector(source, {
         userText,
+        conversationId: convId,
+        assistantMessageId: assistantId,
         turnReceipt: turnReceipt || undefined
       })
       memoryChanged = Boolean(result?.changed && result.persisted)
@@ -518,7 +528,17 @@ export function finalizeCompletedAssistantReply(
   }
 
   if (replyCompleteForMemory) {
-    scheduleUserMemoryLlmReview({ convId, assistantId, userText })
+    const reviewContext = findUserMemoryReviewContext(
+      conversationMessages,
+      assistantId,
+      userText
+    )
+    void scheduleUserMemoryLlmReview({
+      convId,
+      assistantId,
+      userText,
+      ...reviewContext
+    })
   }
 
   // B2b — mood with timestamps (user + assistant)
@@ -577,6 +597,11 @@ export function finalizeCompletedAssistantReply(
           day: dayFromMs(now),
           approxTime: approxTimeFromMs(now),
           conversationId: convId,
+          sourceRef: {
+            kind: 'conversation',
+            conversationId: convId,
+            messageId: assistantId
+          },
           source: 'live'
         })
         if (next !== prev) {

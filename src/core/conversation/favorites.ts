@@ -10,7 +10,7 @@ export type FavoriteEntry = {
 }
 
 const CAT =
-  'color|colores|comida|platillo|bebida|caf[eé]|t[eé]|lugar|sitio|ciudad|pa[ií]s|m[uú]sica|canci[oó]n|pel[ií]cula|serie|libro|animal|flor|estaci[oó]n|hobby|pasatiempo|deporte|estilo|n[uú]mero|d[ií]a'
+  'color|colores|fruta|frutas|comida|platillo|bebida|caf[eé]|t[eé]|lugar|sitio|ciudad|pa[ií]s|m[uú]sica|canci[oó]n|pel[ií]cula|serie|libro|animal|flor|estaci[oó]n|hobby|pasatiempo|deporte|estilo|n[uú]mero|d[ií]a'
 
 /** Stop capture at clause boundaries */
 function clipValue(raw: string): string {
@@ -84,6 +84,7 @@ export function extractFavorites(text: string): FavoriteEntry[] {
 function normalizeCategory(c: string): string {
   const x = c.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
   if (/color/.test(x)) return 'color'
+  if (/fruta/.test(x)) return 'fruta'
   if (/comida|platillo/.test(x)) return 'comida'
   if (/bebida|cafe|te\b/.test(x)) return 'bebida'
   if (/lugar|sitio|ciudad|pais/.test(x)) return 'lugar'

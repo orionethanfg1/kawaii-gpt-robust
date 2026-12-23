@@ -26,6 +26,39 @@ describe('memory-episodes', () => {
     expect(formatEpisodesForPrompt(hit)).toMatch(/Ivanna/)
   })
 
+  it('preserves known conversation and document references', () => {
+    const sourceRef = {
+      kind: 'document' as const,
+      conversationId: 'conv-1',
+      documentKey: 'conv-1::novela',
+      fingerprint: '1200:abc',
+      section: 'completion'
+    }
+    const store = appendEpisode(null, {
+      summary: 'Terminasteis de leer la novela juntos.',
+      conversationId: 'conv-1',
+      sourceRef
+    })
+    expect(normalizeEpisodeStore(store).episodes[0].sourceRef).toEqual(sourceRef)
+  })
+
+  it('adds a newly known source reference to a matching legacy episode', () => {
+    const legacy = appendEpisode(null, {
+      summary: 'Terminasteis de leer la novela juntos.'
+    })
+    const sourceRef = {
+      kind: 'document' as const,
+      conversationId: 'conv-2',
+      documentKey: 'conv-2::novela'
+    }
+    const enriched = appendEpisode(legacy, {
+      summary: 'Terminasteis de leer la novela juntos.',
+      sourceRef
+    })
+    expect(enriched.episodes).toHaveLength(1)
+    expect(enriched.episodes[0].sourceRef).toEqual(sourceRef)
+  })
+
   it('migration does not clear user facts and is idempotent', () => {
     const mem = {
       facts: ['PIN:le gusta el café moka', 'Ivanna es la chica del libro'],

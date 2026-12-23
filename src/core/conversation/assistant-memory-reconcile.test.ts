@@ -50,6 +50,47 @@ describe('B3 reconcile', () => {
     expect(m.memory.version).toBe(ASSISTANT_MEMORY_VERSION)
   })
 
+  it('preserves source-linked entries through migration and later reconciliation', () => {
+    const sourceRef = { kind: 'conversation' as const, conversationId: 'chat-1' }
+    const migrated = migrateAssistantMemory({
+      preferredNames: ['Mi vida'],
+      preferredNameEntries: [
+        { id: 'name-1', text: 'Mi vida', at: 100, sourceRef }
+      ],
+      likes: ['el café'],
+      preferenceEntries: [
+        { id: 'pref-1', text: 'el café', at: 101, sourceRef }
+      ]
+    })
+
+    const reconciled = reconcileAssistantMemory(migrated.memory, {
+      favorites: ['el mango']
+    })
+
+    expect(reconciled.memory.preferredNameEntries?.[0]?.sourceRef).toEqual(sourceRef)
+    expect(reconciled.memory.preferenceEntries?.[0]?.sourceRef).toEqual(sourceRef)
+  })
+
+  it('keeps known source references when resolving equal-age mirrors', () => {
+    const sourceRef = { kind: 'conversation' as const, conversationId: 'chat-2' }
+    const store = {
+      ...emptyAssistantMemory(),
+      likes: ['el café'],
+      preferenceEntries: [{ id: 'pref-1', text: 'el café', at: 100, sourceRef }],
+      updatedAt: 100
+    }
+    const mirror = {
+      ...emptyAssistantMemory(),
+      likes: ['el café'],
+      preferenceEntries: [{ id: 'pref-1', text: 'el café', at: 100 }],
+      updatedAt: 200
+    }
+
+    const resolved = resolveMirrorVsStore(store, mirror)
+
+    expect(resolved.memory.preferenceEntries?.[0]?.sourceRef).toEqual(sourceRef)
+  })
+
   it('resolveMirrorVsStore prefers newer outside the merge tolerance', () => {
     const store = { ...emptyAssistantMemory(), likes: ['la astronomía'], updatedAt: 100 }
     const mirror = { ...emptyAssistantMemory(), likes: ['el café de olla'], updatedAt: 1200 }

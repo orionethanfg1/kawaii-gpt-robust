@@ -23,4 +23,11 @@ describe('favorites', () => {
     const p = extractUserFactsFromMessage('Mi color favorito es el azul')
     expect(p.favorites?.some((x) => /azul/i.test(x))).toBe(true)
   })
+
+  it('retains the fruit category so follow-ups can resolve the stored value', () => {
+    const p = extractUserFactsFromMessage('Mi fruta favorita es el mango')
+    const assistant = extractAssistantSelfFacts('Mi fruta favorita es el mango')
+    expect(p.favorites).toContain('fruta: mango')
+    expect(assistant.favorites).toContain('fruta: mango')
+  })
 })

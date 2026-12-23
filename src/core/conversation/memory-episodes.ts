@@ -4,6 +4,8 @@
  * Never mutates userMemory facts. Cap in-settings; overflow can live in archive.
  */
 
+import type { MemorySourceReference } from './memory-source-reference'
+
 export type MemoryEpisode = {
   id: string
   /** Unix ms when the episode was recorded / occurred */
@@ -17,6 +19,7 @@ export type MemoryEpisode = {
   people?: string[]
   conversationId?: string
   conversationTitle?: string
+  sourceRef?: MemorySourceReference
   /** live | migrated | manual | system */
   source?: 'live' | 'migrated' | 'manual' | 'system'
 }
@@ -37,6 +40,7 @@ export type AppendEpisodeInput = {
   approxTime?: string
   conversationId?: string
   conversationTitle?: string
+  sourceRef?: MemorySourceReference
   source?: MemoryEpisode['source']
 }
 
@@ -115,6 +119,7 @@ export function normalizeEpisodeStore(raw?: EpisodeStore | null): EpisodeStore {
       people: Array.isArray(e.people) ? e.people.map(String).slice(0, 6) : undefined,
       conversationId: e.conversationId,
       conversationTitle: e.conversationTitle,
+      sourceRef: e.sourceRef,
       source: e.source
     })
   }
@@ -135,8 +140,23 @@ export function appendEpisode(
   if (summary.length < 8) return base
   const at = input.at && input.at > 0 ? input.at : Date.now()
   const key = normalizeSummary(summary)
-  if (base.episodes.some((e) => normalizeSummary(e.summary) === key)) {
-    return base
+  const duplicate = base.episodes.find((e) => normalizeSummary(e.summary) === key)
+  if (duplicate) {
+    if (duplicate.sourceRef || !input.sourceRef) return base
+    return {
+      ...base,
+      episodes: base.episodes.map((episode) =>
+        episode.id === duplicate.id
+          ? {
+              ...episode,
+              conversationId: episode.conversationId || input.conversationId,
+              conversationTitle: episode.conversationTitle || input.conversationTitle,
+              sourceRef: input.sourceRef
+            }
+          : episode
+      ),
+      updatedAt: Date.now()
+    }
   }
   const ep: MemoryEpisode = {
     id: newId(at),
@@ -148,6 +168,7 @@ export function appendEpisode(
     people: input.people?.map(String).filter(Boolean).slice(0, 6),
     conversationId: input.conversationId,
     conversationTitle: input.conversationTitle,
+    sourceRef: input.sourceRef,
     source: input.source || 'live'
   }
   const episodes = [ep, ...base.episodes].slice(0, MAX_EPISODES_IN_SETTINGS)

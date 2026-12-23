@@ -5,6 +5,8 @@ import {
   indexUserMemoryItems
 } from './memory-typed-retrieve'
 import { buildSelectiveUserMemoryPrompt } from './user-memory'
+import { selectAssistantMemoryForTurn } from './selective-memory-context'
+import { buildAssistantMemoryPrompt } from './assistant-memory'
 import type { UserMemory } from './user-memory'
 
 const sampleUser: UserMemory = {
@@ -25,6 +27,47 @@ describe('M3 typed memory retrieve', () => {
     expect(classifyMemoryQueryKind('¿qué me gusta del café?')).toBe('preferences')
     expect(classifyMemoryQueryKind('¿qué te gusta a ti?')).toBe('assistant_self')
     expect(classifyMemoryQueryKind('hola')).toBe('greeting')
+    expect(classifyMemoryQueryKind('sí')).toBe('general')
+    expect(classifyMemoryQueryKind('¿y la tuya?')).toBe('assistant_self')
+    expect(classifyMemoryQueryKind('¿y la mía?')).toBe('preferences')
+    expect(classifyMemoryQueryKind('¿tu fruta?')).toBe('assistant_self')
+  })
+
+  it('treats a short self-preference follow-up as a request for assistant memories', () => {
+    const result = selectAssistantMemoryForTurn(
+      { likes: ['té verde'], favorites: ['mango'] },
+      '¿y la tuya?'
+    )
+    expect(result.selfAsk).toBe(true)
+    expect(result.greetingOnly).toBe(false)
+    expect(result.likes).toContain('té verde')
+    expect(result.favorites).toContain('mango')
+    expect(
+      buildAssistantMemoryPrompt(
+        { likes: ['té verde'] },
+        { userText: '¿y la tuya?' }
+      )
+    ).toContain('té verde')
+  })
+
+  it('retrieves one user preference for a short possessive follow-up', () => {
+    const result = retrieveTypedMemory({
+      userText: '¿y la mía?',
+      userMemory: { likes: ['mango'] },
+      now: Date.now()
+    })
+    expect(result.kind).toBe('preferences')
+    expect(result.items.map((item) => item.text)).toEqual(['mango'])
+  })
+
+  it('uses recent conversation topic to disambiguate a user preference follow-up', () => {
+    const result = retrieveTypedMemory({
+      userText: '¿y la mía?',
+      contextText: 'assistant: Mi fruta favorita es la manzana.',
+      userMemory: { favorites: ['fruta: mango', 'color: azul'] },
+      now: Date.now()
+    })
+    expect(result.items.map((item) => item.text)).toEqual(['favorito:fruta: mango'])
   })
 
   it('does not dump first likes on greeting', () => {
@@ -89,5 +132,35 @@ describe('M3 typed memory retrieve', () => {
     const items = indexUserMemoryItems(sampleUser)
     expect(items.every((i) => i.id.startsWith('u:'))).toBe(true)
     expect(items.some((i) => i.domain === 'preference')).toBe(true)
+  })
+
+  it('ranks newer structured memories above older matching records', () => {
+    const now = Date.now()
+    const result = retrieveTypedMemory({
+      userText: 'recuerdo compartido',
+      now,
+      userMemory: {
+        factEntries: [
+          { id: 'old', text: 'recuerdo compartido antiguo', at: now - 365 * 86_400_000 },
+          { id: 'new', text: 'recuerdo compartido reciente', at: now }
+        ]
+      }
+    })
+    expect(result.items.map((item) => item.id)).toEqual(['new', 'old'])
+  })
+
+  it('keeps assistant preference provenance on typed retrieval', () => {
+    const sourceRef = { kind: 'conversation' as const, conversationId: 'conv-1' }
+    const result = retrieveTypedMemory({
+      userText: '¿y la tuya?',
+      now: 100,
+      allowAssistant: true,
+      assistantMemory: {
+        likes: ['té verde'],
+        preferenceEntries: [{ id: 'assistant-pref-1', text: 'té verde', at: 90, sourceRef }]
+      }
+    })
+    expect(result.items).toMatchObject([{ id: 'assistant-pref-1', sourceRef }])
+    expect(result.promptBlock).not.toContain('conv-1')
   })
 })

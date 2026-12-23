@@ -3,8 +3,12 @@
  * Only 127.0.0.1 / localhost are allowed.
  */
 import { app, ipcMain } from 'electron'
-import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, open, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type {
+  LocalRuntimeDiagnosticEvent,
+  LocalRuntimeLogReadResult
+} from '../core/diagnostics/initiative-log-analysis'
 
 function isLocalUrl(url: string): boolean {
   try {
@@ -126,6 +130,99 @@ async function appendLocalRuntimeDiagnostic(
   }
 }
 
+function parseLocalRuntimeDiagnosticLine(line: string): LocalRuntimeDiagnosticEvent | null {
+  try {
+    const value: unknown = JSON.parse(line)
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+    const record = value as Record<string, unknown>
+    const source = record.source
+    const at = typeof record.at === 'string' ? record.at : ''
+    const event = safeToken(record.event, 48)
+    if (
+      (source !== 'initiative' && source !== 'provider') ||
+      !Number.isFinite(Date.parse(at)) ||
+      !event
+    ) {
+      return null
+    }
+
+    const provider =
+      typeof record.provider === 'string' &&
+      ['ollama', 'lmstudio', 'openai-compatible', 'app'].includes(record.provider)
+        ? (record.provider as LocalRuntimeDiagnosticEvent['provider'])
+        : undefined
+    const endpoint = safeToken(record.endpoint, 48)
+    return {
+      at: new Date(at).toISOString(),
+      source,
+      event,
+      ...(provider ? { provider } : {}),
+      ...(safeToken(record.model, 120) ? { model: safeToken(record.model, 120) } : {}),
+      ...(endpoint && LOCAL_RUNTIME_ENDPOINTS.has(endpoint) ? { endpoint } : {}),
+      ...(Number.isInteger(record.status) &&
+      Number(record.status) >= 0 &&
+      Number(record.status) <= 599
+        ? { status: Number(record.status) }
+        : {}),
+      ...(Number.isFinite(record.durationMs)
+        ? { durationMs: Math.max(0, Math.min(1_800_000, Math.round(Number(record.durationMs)))) }
+        : {}),
+      ...(Number.isFinite(record.delayMs)
+        ? { delayMs: Math.max(0, Math.min(86_400_000, Math.round(Number(record.delayMs)))) }
+        : {}),
+      ...(safeToken(record.reason, 80) ? { reason: safeToken(record.reason, 80) } : {}),
+      ...(safeToken(record.errorCode, 48) ? { errorCode: safeToken(record.errorCode, 48) } : {})
+    }
+  } catch {
+    return null
+  }
+}
+
+async function readLocalRuntimeDiagnostics(): Promise<LocalRuntimeLogReadResult> {
+  const path = join(app.getPath('userData'), 'diagnostics', LOCAL_RUNTIME_LOG)
+  let handle: Awaited<ReturnType<typeof open>> | undefined
+  try {
+    handle = await open(path, 'r')
+    const file = await handle.stat()
+    const length = Math.min(file.size, LOCAL_RUNTIME_LOG_MAX_BYTES)
+    const buffer = Buffer.alloc(length)
+    if (length > 0) await handle.read(buffer, 0, length, Math.max(0, file.size - length))
+    let text = buffer.toString('utf8')
+    const truncated = file.size > LOCAL_RUNTIME_LOG_MAX_BYTES
+    if (truncated) {
+      const firstNewline = text.indexOf('\n')
+      text = firstNewline >= 0 ? text.slice(firstNewline + 1) : ''
+    }
+
+    const entries: LocalRuntimeDiagnosticEvent[] = []
+    let invalidLines = 0
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) continue
+      const parsed = parseLocalRuntimeDiagnosticLine(line)
+      if (!parsed) {
+        invalidLines++
+        continue
+      }
+      entries.push(parsed)
+    }
+    return { ok: true, entries: entries.slice(-250), truncated, invalidLines }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { ok: true, entries: [], truncated: false, invalidLines: 0 }
+    }
+    console.error('[local-runtime-log] read failed', error)
+    return { ok: false, errorCode: 'read-failed' }
+  } finally {
+    if (handle) {
+      try {
+        await handle.close()
+      } catch (error) {
+        console.error('[local-runtime-log] close failed', error)
+      }
+    }
+  }
+}
+
 async function logLocalProviderRequest(
   url: string,
   startedAt: number,
@@ -216,6 +313,7 @@ export async function localFetchImpl(
 }
 
 export function registerLocalNetIpc(): void {
+  ipcMain.handle('diagnostics:readLocalRuntimeLog', () => readLocalRuntimeDiagnostics())
   ipcMain.handle('diagnostics:appendLocalRuntimeLog', async (_event, entry?: LocalRuntimeDiagnostic) => {
     if (!entry || typeof entry !== 'object') {
       return { ok: false, error: 'Invalid diagnostic entry' }

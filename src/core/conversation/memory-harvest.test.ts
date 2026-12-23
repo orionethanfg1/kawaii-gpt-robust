@@ -66,8 +66,35 @@ describe('memory-harvest E0', () => {
       { preferredNames: [] },
       harvest
     )
-    expect(changed || addedNames.length >= 0).toBe(true)
-    expect(Array.isArray(next.preferredNames)).toBe(true)
+    expect(changed).toBe(true)
+    expect(addedNames).toContain('mi vida')
+    expect(next.preferredNames).toContain('mi vida')
+    expect(next.preferredNameEntries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          text: 'mi vida',
+          sourceRef: { kind: 'conversation', conversationId: 'x' }
+        })
+      ])
+    )
+  })
+
+  it('adds provenance to an existing name once and keeps it on repeat harvests', () => {
+    const harvest = harvestFromConversations([
+      {
+        id: 'source-chat',
+        messages: [{ role: 'user', content: 'Me encanta llamarte mi vida' }]
+      }
+    ])
+    const original = {
+      preferredNames: ['mi vida']
+    }
+    const first = applyHarvestToAssistantMemory(original, harvest)
+    const second = applyHarvestToAssistantMemory(first.next, harvest)
+
+    expect(first.changed).toBe(true)
+    expect(second.changed).toBe(false)
+    expect(second.next.preferredNameEntries).toEqual(first.next.preferredNameEntries)
   })
 })
 

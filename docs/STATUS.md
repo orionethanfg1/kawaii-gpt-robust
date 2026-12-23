@@ -3,7 +3,7 @@
 | Campo | Valor |
 |-------|--------|
 | Versión | **0.12.0-beta** |
-| Revisión | **rev.kg** |
+| Revisión | **rev.kj** |
 | Fuente de verdad del objetivo persistente | `docs/PERSISTENT-JARVIS-ROADMAP.md` |
 | Fecha de esta nota | 2026-12-23 |
 
@@ -31,7 +31,7 @@
 | D0–D3 documento/elenco | **rev.kf:** DOCX nuevos usan lectura y memoria por defecto; resumen de capítulo LLM en segundo plano e índice contextual sin reabrir la fuente por una mención genérica. Smoke manual pendiente. |
 | B1.1+ fakes/E2E regresión | Abierto (fallos baseline conversation conocidos) |
 | T conciencia temporal/clima | **Cerrado parcial→T3 (rev.jv session durable)** |
-| Iniciativas | **rev.kg:** parser conserva salida natural breve, reasoning separado, silencio de personalidad/backoff, selección de modelo local y contexto temporal sin duplicado; persistencia, autodiagnóstico UI y reparación guiada siguen abiertos |
+| Iniciativas | **rev.ki:** estado durable parcial (rev.kh) + autodiagnóstico determinista en Ajustes → Tester con lectura local acotada; falta validar logs reales/UI Electron, terminar pruebas de reinicio, ampliar correlación y reparar solo con aprobación |
 | A actividades (ajedrez/aventura/resumen) | Planificado (no implementado) |
 | Archivos / harness | **B1-F implementado parcialmente (rev.kd); validación Electron abierta**. `list_library` enumera raíces gestionadas y navega/pagina un nivel a la vez; lectura limitada solo a petición; mutación y edición requieren preview/aprobación UI y ticket exacto de un uso. Las pruebas IPC focalizadas pasan. Sin raíces externas ni shell |
 
@@ -55,14 +55,17 @@ Antes de ampliar iniciativa o dar acceso a carpetas externas, cerrar el recorrid
 
 Los snapshots y notas de estado históricos anteriores a rev.kb se conservan como evidencia cronológica; para el estado actual se usa esta tabla y el encabezado vigente del roadmap.
 
-## Iniciativas y autodiagnóstico — rev.kg
+## Iniciativas y autodiagnóstico — rev.ki
 
 - La personalidad/relación decide hablar o callar. `SILENCIO` explícito se respeta por el intervalo; las respuestas naturales, incluso breves y sin etiqueta, no se pierden por el parser.
 - El canal de razonamiento ya no se usa como texto visible. Borradores locales de propuestas no se envían si falta composición del LLM.
-- El scheduler aplica cooldown mínimo y backoff exponencial limitado ante salidas vacías/fallos; sin conversación activa/vacía termina el timer. La persistencia entre reinicios sigue en B6.
+- El scheduler aplica cooldown mínimo y backoff exponencial limitado ante salidas vacías/fallos; sin conversación activa/vacía termina el timer. El estado se guarda en `userData/initiative-scheduler-v1.json`, con CAS, lease antes de generación y reconciliación por ID del mensaje. La ejecución con la app cerrada y el smoke Electron de reinicio siguen en B6.
 - Se unificó el bloque temporal del turno y la franja del día usa la zona horaria del bloque.
-- La app ya guarda eventos técnicos locales sin prompts ni cuerpos HTTP en `diagnostics/local-runtime.jsonl`; el análisis determinista del log y reparación aprobada por el usuario son siguientes fases, no se declaran implementados.
-- Validación de esta pasada: **41 pruebas focalizadas aprobadas**, `npm run build` aprobado; `npm run typecheck` sigue fallando por diagnósticos globales preexistentes en varias áreas y un límite de alias/proyecto. No quedan diagnósticos de TypeScript en `useConversationInitiative`, `initiative.ts` ni `local-time-context.ts`.
+- La app ya guarda eventos técnicos locales sin prompts ni cuerpos HTTP en `diagnostics/local-runtime.jsonl`; el análisis determinista se implementa en rev.ki y la reparación aprobada por el usuario sigue pendiente.
+- **Autodiagnóstico rev.ki:** Ajustes → Tester lee hasta 250 eventos recientes por IPC con campos de lista permitida, los analiza con reglas puras y muestra causa probable, evidencia y siguiente paso. No usa LLM, no exporta contenido ni ejecuta reparaciones; los fallos genéricos del proveedor se marcan como contexto no correlacionado.
+- Persistencia: 7 pruebas nuevas para validación/versionado, entrega recuperada, lease activo/vencido, CAS concurrente y estado corrupto.
+- Validación rev.kh: **42 pruebas focalizadas aprobadas en 9 suites**, `npm run build` aprobado; `npm run typecheck` sigue fallando por diagnósticos preexistentes (incluidos contratos/nullabilidad en preload y chatStore). No aparecieron errores de tipo en el módulo de estado, IPC ni hook.
+- Validación rev.ki: **50 pruebas focalizadas aprobadas en 11 suites** y `npm run build` aprobado. `npm run typecheck` sigue fallando por errores preexistentes en `preload`, `SystemTesterPanel` y nulabilidad de `chatStore`; no reporta errores en el analizador, lector IPC ni panel nuevo. Falta el smoke visual dentro de Electron con logs reales.
 - Plan, límites de privacidad, checklist y gates: [INITIATIVE-STABILITY-PLAN.md](./INITIATIVE-STABILITY-PLAN.md) y [COMPANION-SMOKE.md](./COMPANION-SMOKE.md).
 
 La suite automatizada cubre ahora la elegibilidad de memoria para respuestas incompletas/completadas y la selección del mensaje visible original en una continuación. Sigue pendiente validar el recorrido real de memoria en Electron con límite de tokens bajo y revisión del estado tras reinicio.
@@ -88,3 +91,30 @@ La suite automatizada cubre ahora la elegibilidad de memoria para respuestas inc
 - Suite completa tras el cambio: **695 tests aprobados, 36 fallidos**; **139 archivos pasan y 22 fallan** (161 archivos). Desaparecieron los 11 errores de descubrimiento sin modificar la cantidad de fallos funcionales.
 - Los 36 fallos abarcan orquestador, autocorrección/prompts, lectura y continuación documental, memoria/contexto, iniciativa, intimidad, proveedor/modelos, telemetría/búsqueda web e identidad de imagen. Requieren triage independiente; no se ocultan ni se declaran como aprobados.
 - `npm run build` pasa. `npm run typecheck` sigue fallando por deuda de tipos en varias áreas; no se declara un typecheck global limpio. El gate inmediato es build + pruebas focalizadas; B1-F aún requiere smoke Electron manual.
+
+## Memoria clasificada y referencias de origen — bloque actual
+
+- Se eliminó el falso positivo que clasificaba cualquier mensaje menor de 12 caracteres como saludo. Saludos reales se reconocen por intención; «¿y la tuya?» recupera individualidad del asistente y «¿y la mía?» entra al dominio de preferencias del usuario.
+- La recencia dejó de ser una constante. Los registros estructurados con fecha propia decaen según antigüedad; las listas heredadas sin fecha por elemento mantienen su fecha agregada como aproximación, no como fecha exacta de cada recuerdo.
+- Las preferencias nuevas del usuario se guardan en `factEntries` con ID, categoría, fecha y referencia a la conversación si se conoce. Las preferencias nuevas del asistente conservan ID, fecha, conversación y mensaje de origen. Se mantiene la lista plana existente para compatibilidad/UI.
+- Los episodios nuevos de cambio relacional, lectura documental, apodos y hitos íntimos guardan referencia a conversación; la lectura de documentos también conserva clave/fingerprint del documento cuando está disponible. Las referencias son metadatos: no se añade texto de chat al registro ni se inyectan IDs al prompt.
+- No se modificó el perfil local ni se inventó origen para recuerdos legacy. Los recuerdos antiguos, metas/personas heredadas y notas sin evento identificable siguen sin referencia.
+- **Pendiente:** añadir navegación de recuerdo a fuente en la UI; asociar más campos estructurados (metas, personas y cambios de corrección/olvido) a eventos de origen; ampliar la resolución de anáforas a más dominios/variantes; auditar con un snapshot reciente después de reiniciar la app.
+- **Validación de este bloque:** 59 pruebas de siete suites focalizadas aprobadas. `companion-memory-b5-b6.test.ts`: 15/16 aprobadas; el único fallo fuera de este cambio es `repeated Gracias restart collapses once` (esperaba 1, obtuvo 2), pendiente de triage separado. `npm run build` y `git diff --check` aprobados. `npm run typecheck` sigue fallando por diagnósticos existentes en varias áreas (incluidos imports sin uso en módulos de memoria legacy y el contrato de `DEFAULT_CHARACTER` en `settings.ts`); no aparecen errores nuevos en los helpers de consulta/referencia ni en los escritores cableados. Los tres fallos conocidos de `test:manual-core` no se repitieron en este bloque.
+
+## Recolección histórica de apodos — bloque aplicado
+
+- Se confirmó que hay dos recorridos distintos: el arranque y el botón «Recuperar de chats» hacen un barrido determinista, acotado y centrado en apodos explícitos del asistente; el barrido de hechos generales del usuario sigue pausado y no se habilitó.
+- Los apodos recuperados ahora conservan `preferredNameEntries` con referencia a la conversación de origen. Se mantiene la lista plana compatible con la UI y el prompt.
+- Se corrigió la migración/reconciliación de `assistantMemory` para preservar tanto `preferredNameEntries` como `preferenceEntries`; antes podían perderse durante una escritura posterior o al resolver el espejo persistido.
+- **Pendiente:** la UI aún no permite abrir la conversación origen; una referencia actual puede identificar la conversación, no necesariamente el mensaje exacto donde se expresó la preferencia. Antes de activar la recolección de hechos generales del usuario faltan citas por hecho, revisión y pruebas de no duplicación/conflicto.
+- **Validación:** 74 pruebas focalizadas aprobadas en nueve suites de memoria; `npm run build` y `git diff --check` aprobados. `npm run typecheck` continúa fallando por diagnósticos globales de tipos en varias áreas; no se declara cerrado el gate de tipos.
+
+## Revisor LLM de memoria del usuario — rev.kj
+
+- Los turnos con modelo/proveedor ausente, chat ocupado, error del proveedor o readback no confirmado ya no se marcan como completados. Permanecen en una cola de sesión acotada a 40; cada respuesta completada puede reintentar un turno pendiente además del actual.
+- Un cambio concurrente de memoria cancela esa revisión y la cierra como conflicto, para que una extracción vieja no restaure un recuerdo que pudo corregirse u olvidarse.
+- El caller pasa el ID del mensaje del usuario como fuente y la respuesta del asistente anterior como contexto (nunca evidencia). La procedencia se valida en el readback cuando el merge crea `factEntries`.
+- Se registran estados y recuentos, sin texto de conversación ni muestras; las escrituras confirmadas usan el log estructurado. La señal explícita de favoritos incluye fruta.
+- **Límite pendiente:** la cola de reintentos es volátil y se pierde al reiniciar. No se guarda texto pendiente en disco. Si no hay otra respuesta completada en la sesión, el turno queda sin reintento automático.
+- **Validación:** 86 pruebas focalizadas aprobadas en 11 suites; build aprobado. El typecheck global continúa fallando por diagnósticos en varias áreas del proyecto.

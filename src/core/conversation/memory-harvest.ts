@@ -7,6 +7,7 @@ import {
   mergeAssistantMemory,
   type AssistantMemory
 } from './assistant-memory'
+import { createMemoryRecordId } from './memory-source-reference'
 import { extractUserFactsFromMessage, mergeUserMemory, type UserMemory } from './user-memory'
 
 export type HarvestMessage = {
@@ -135,6 +136,24 @@ export function applyHarvestToAssistantMemory(
   const addedNames = harvest.preferredNames.filter((n) => !before.has(n.toLowerCase()))
   const patch: Partial<AssistantMemory> = {}
   if (harvest.preferredNames.length) patch.preferredNames = harvest.preferredNames
+  const existingEntries = prev?.preferredNameEntries || []
+  const entries = new Map(existingEntries.map((entry) => [entry.text.toLowerCase(), entry]))
+  const preferred = new Set(harvest.preferredNames.map((name) => name.toLowerCase()))
+  let addedSource = false
+  for (const source of harvest.sources) {
+    const key = source.name.toLowerCase()
+    if (!preferred.has(key) || !source.conversationId) continue
+    const existing = entries.get(key)
+    if (existing?.sourceRef) continue
+    entries.set(key, {
+      id: existing?.id || createMemoryRecordId('assistant-name'),
+      text: source.name,
+      at: existing?.at || Date.now(),
+      sourceRef: { kind: 'conversation', conversationId: source.conversationId }
+    })
+    addedSource = true
+  }
+  if (entries.size) patch.preferredNameEntries = [...entries.values()].slice(-12)
   if (harvest.rejectedNames.length) patch.rejectedNames = harvest.rejectedNames
   if (addedNames.length && harvest.growthHints.length) {
     patch.growthNotes = harvest.growthHints
@@ -142,6 +161,7 @@ export function applyHarvestToAssistantMemory(
   const next = mergeAssistantMemory(prev, patch)
   const changed =
     addedNames.length > 0 ||
+    addedSource ||
     (harvest.rejectedNames || []).some(
       (n) => !(prev?.rejectedNames || []).map((x) => x.toLowerCase()).includes(n.toLowerCase())
     )

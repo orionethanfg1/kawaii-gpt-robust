@@ -1,4 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type {
+  InitiativeSchedulerState,
+  InitiativeSchedulerStateResult
+} from '../core/conversation/initiative-scheduler-state'
+import type { LocalRuntimeLogReadResult } from '../core/diagnostics/initiative-log-analysis'
 
 export interface WebSearchResult {
   title: string
@@ -201,6 +206,11 @@ export interface KawaiiAPI {
   localRuntimeLogAppend: (
     entry: LocalRuntimeDiagnosticInput
   ) => Promise<{ ok: boolean; path?: string; error?: string }>
+  localRuntimeLogRead: () => Promise<LocalRuntimeLogReadResult>
+  initiativeSchedulerStateLoad: () => Promise<InitiativeSchedulerStateResult>
+  initiativeSchedulerStateSave: (
+    state: InitiativeSchedulerState
+  ) => Promise<InitiativeSchedulerStateResult>
   filesOpenPath: (filePath: string) => Promise<{ ok: boolean; path?: string; error?: string }>
   settingsBackupList: () => Promise<{ ok: boolean; files?: Array<{ name: string; path: string; mtimeMs: number; size: number }>; dir?: string; error?: string }>
   settingsBackupRead: (fileName?: string) => Promise<{ ok: boolean; content?: string; path?: string; error?: string }>
@@ -881,6 +891,9 @@ const api: KawaiiAPI = {
     ipcRenderer.invoke('diagnostics:writeTextFile', payload),
   localRuntimeLogAppend: (entry) =>
     ipcRenderer.invoke('diagnostics:appendLocalRuntimeLog', entry),
+  localRuntimeLogRead: () => ipcRenderer.invoke('diagnostics:readLocalRuntimeLog'),
+  initiativeSchedulerStateLoad: () => ipcRenderer.invoke('initiative-state:load'),
+  initiativeSchedulerStateSave: (state) => ipcRenderer.invoke('initiative-state:save', state),
   filesOpenPath: (filePath: string) => ipcRenderer.invoke('files:openPath', filePath),
   filesListKnownDirs: () => ipcRenderer.invoke('files:listKnownDirs'),
   filesListWardrobe: () => ipcRenderer.invoke('files:listWardrobe'),

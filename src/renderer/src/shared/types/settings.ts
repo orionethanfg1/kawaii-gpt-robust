@@ -75,6 +75,33 @@ export const CloudSlotSchema = z.object({
   priority: z.number().int()
 })
 
+const MemorySourceReferenceSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('conversation'),
+    conversationId: z.string(),
+    messageId: z.string().optional()
+  }),
+  z.object({
+    kind: z.literal('document'),
+    conversationId: z.string(),
+    documentKey: z.string(),
+    fingerprint: z.string().optional(),
+    section: z.string().optional()
+  })
+])
+
+const MemoryFactEntrySchema = z.object({
+  id: z.string().optional(),
+  text: z.string(),
+  importance: z.number().optional(),
+  pinned: z.boolean().optional(),
+  at: z.number().optional(),
+  category: z
+    .enum(['general', 'preference', 'appearance', 'goal', 'person', 'emotion', 'work'])
+    .optional(),
+  sourceRef: MemorySourceReferenceSchema.optional()
+})
+
 export const SettingsSchema = z.object({
   providerMode: ProviderModeSchema.default('smart'),
   /** Harness: switch local model by task (code/vision/chat) when better match exists */
@@ -178,20 +205,7 @@ export const SettingsSchema = z.object({
   userMemory: z
     .object({
       facts: z.array(z.string()).default([]),
-      factEntries: z
-        .array(
-          z.object({
-            text: z.string(),
-            importance: z.number().optional(),
-            pinned: z.boolean().optional(),
-            at: z.number().optional(),
-            category: z
-              .enum(['general', 'preference', 'appearance', 'goal', 'person', 'emotion', 'work'])
-              .optional()
-          })
-        )
-        .max(80)
-        .optional(),
+      factEntries: z.array(MemoryFactEntrySchema).max(80).optional(),
       /** Identity name (distinct from preferredName / apodo de trato) */
       userName: z.string().max(48).optional(),
       preferredName: z.string().max(48).optional(),
@@ -259,6 +273,28 @@ export const SettingsSchema = z.object({
     .object({
       likes: z.array(z.string()).max(24).default([]),
       favorites: z.array(z.string()).max(16).default([]),
+      preferenceEntries: z
+        .array(
+          z.object({
+            id: z.string(),
+            text: z.string(),
+            at: z.number(),
+            sourceRef: MemorySourceReferenceSchema.optional()
+          })
+        )
+        .max(40)
+        .optional(),
+      preferredNameEntries: z
+        .array(
+          z.object({
+            id: z.string(),
+            text: z.string(),
+            at: z.number(),
+            sourceRef: MemorySourceReferenceSchema.optional()
+          })
+        )
+        .max(12)
+        .optional(),
       dislikes: z.array(z.string()).max(16).default([]),
       habits: z.array(z.string()).max(12).default([]),
       boundaries: z.array(z.string()).max(10).default([]),
@@ -299,6 +335,7 @@ export const SettingsSchema = z.object({
             people: z.array(z.string()).max(6).optional(),
             conversationId: z.string().optional(),
             conversationTitle: z.string().optional(),
+            sourceRef: MemorySourceReferenceSchema.optional(),
             source: z.enum(['live', 'migrated', 'manual', 'system']).optional()
           })
         )

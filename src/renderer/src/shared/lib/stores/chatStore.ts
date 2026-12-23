@@ -16,6 +16,11 @@ const MAX_PERSISTED_MESSAGES_PER_CONV = 120
 const MAX_PERSISTED_CONVERSATIONS = 30
 /** Hard cap for a single localStorage write (~4.5MB safe under typical 5MB quota) */
 const MAX_LS_JSON_CHARS = 4_200_000
+let flushPendingChatWrite: (() => boolean) | null = null
+
+export function flushChatStorePersistence(): boolean {
+  return flushPendingChatWrite?.() ?? false
+}
 
 export function thinPersistedConversations(conversations: Conversation[]): Conversation[] {
   const sorted = [...conversations].sort(
@@ -473,14 +478,14 @@ export const useChatStore = create<ChatState>()(
           }
         }
 
-        const flushWrite = (name: string, value: string) => {
+        const flushWrite = (name: string, value: string): boolean => {
           if (/"isStreaming"\s*:\s*true/.test(value)) {
             spill()
-            return
+            return false
           }
           if (tryWrite(value)) {
             spill()
-            return
+            return true
           }
           spill()
           freeSpace()
@@ -533,7 +538,7 @@ export const useChatStore = create<ChatState>()(
             for (const [list, tail, cap, label] of tiers) {
               if (tryWrite(pack(stripHeavy(list, tail, cap)))) {
                 console.warn('[chatStore] cuota recuperada:', label)
-                return
+                return true
               }
             }
             const mini = pack([
@@ -547,7 +552,7 @@ export const useChatStore = create<ChatState>()(
             ])
             if (tryWrite(mini)) {
               console.warn('[chatStore] cuota: marcador — usa Recuperar chats')
-              return
+              return false
             }
             const now = Date.now()
             if (now - lastFailLog > 20_000) {
@@ -563,6 +568,18 @@ export const useChatStore = create<ChatState>()(
               console.error('[chatStore] no se pudo persistir chats', e2)
             }
           }
+          return false
+        }
+
+        flushPendingChatWrite = () => {
+          if (timer) {
+            clearTimeout(timer)
+            timer = null
+          }
+          if (!pending) return true
+          const current = pending
+          pending = null
+          return flushWrite(current.name, current.value)
         }
 
         return {

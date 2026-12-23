@@ -1,7 +1,10 @@
 import { shouldProposeNickname, pickNicknameProposal, buildNicknameProposalText, markProposalSent } from '@core/conversation/relationship-confidence'
 import { useSettingsStore } from '@shared/lib/stores/settingsStore'
 import { useEffect, useRef } from 'react'
-import { useChatStore } from '@shared/lib/stores/chatStore'
+import {
+  flushChatStorePersistence,
+  useChatStore
+} from '@shared/lib/stores/chatStore'
 import { useActivityStore } from '@shared/lib/stores/activityStore'
 import { notifyUser } from '@shared/lib/notify'
 import {
@@ -17,6 +20,13 @@ import {
   resolveInitiativeScheduleDelayMs,
   shouldSendInitiative
 } from '@core/conversation/initiative'
+import {
+  createDefaultInitiativeSchedulerState,
+  getInitiativeLocalDayKey,
+  reconcilePendingInitiativeAttempt,
+  type InitiativePendingAttempt,
+  type InitiativeSchedulerState
+} from '@core/conversation/initiative-scheduler-state'
 import {
   getAssistantStreamDoneAt
 } from '../services/turn-initiative-hooks'
@@ -41,11 +51,18 @@ export function useConversationInitiative(enabledGate: boolean) {
   const sentTodayRef = useRef({ day: '', count: 0 })
   const retryNotBeforeRef = useRef(0)
   const failureCountRef = useRef(0)
+  const schedulerRevisionRef = useRef(0)
+  const schedulerReadyRef = useRef(false)
+  const schedulerHealthyRef = useRef(true)
+  const lastAttemptAtRef = useRef(0)
+  const pendingAttemptRef = useRef<InitiativePendingAttempt | null>(null)
 
   useEffect(() => {
     if (!enabledGate) return
 
     let disposed = false
+    schedulerReadyRef.current = false
+    schedulerHealthyRef.current = true
     let runTick: (() => void) | undefined
     const diagnosticTimes = new Map<string, number>()
     const logRuntime = (
@@ -77,6 +94,64 @@ export function useConversationInitiative(enabledGate: boolean) {
         console.warn('[initiative] diagnostic log unavailable', error)
       }
     }
+    const applySchedulerState = (state: InitiativeSchedulerState) => {
+      schedulerRevisionRef.current = state.revision
+      lastAttemptAtRef.current = state.lastAttemptAt
+      retryNotBeforeRef.current = state.retryNotBefore
+      failureCountRef.current = state.failureCount
+      ignoredCountRef.current = state.ignoredCount
+      sentTodayRef.current = { day: state.dailyDate, count: state.dailyCount }
+      lastInitiativeSentRef.current = state.lastInitiativeSentAt
+      pendingAttemptRef.current = state.pendingAttempt
+    }
+    const readSchedulerState = (): InitiativeSchedulerState => ({
+      ...createDefaultInitiativeSchedulerState(),
+      revision: schedulerRevisionRef.current,
+      lastAttemptAt: lastAttemptAtRef.current,
+      retryNotBefore: retryNotBeforeRef.current,
+      failureCount: failureCountRef.current,
+      ignoredCount: ignoredCountRef.current,
+      dailyDate: sentTodayRef.current.day || getInitiativeLocalDayKey(Date.now()),
+      dailyCount: sentTodayRef.current.count,
+      lastInitiativeSentAt: lastInitiativeSentRef.current,
+      pendingAttempt: pendingAttemptRef.current
+    })
+    let stateWriteQueue: Promise<void> = Promise.resolve()
+    const persistSchedulerState = (): Promise<boolean> => {
+      const operation = stateWriteQueue.then(async () => {
+        if (!schedulerReadyRef.current || disposed) return false
+        try {
+          const result = await window.kawaii.initiativeSchedulerStateSave({
+            ...readSchedulerState(),
+            revision: schedulerRevisionRef.current
+          })
+          if (!result.ok) {
+            schedulerHealthyRef.current = false
+            logRuntime('scheduler-state-persist-failed', {
+              reason: result.errorCode,
+              errorCode: result.errorCode
+            })
+            console.error('[initiative] scheduler state persistence failed', result.errorCode)
+            return false
+          }
+          schedulerRevisionRef.current = result.state.revision
+          return true
+        } catch (error) {
+          schedulerHealthyRef.current = false
+          logRuntime('scheduler-state-persist-failed', {
+            reason: 'ipc-error',
+            errorCode: 'ipc-error'
+          })
+          console.error('[initiative] scheduler state persistence IPC failed', error)
+          return false
+        }
+      })
+      stateWriteQueue = operation.then(
+        () => undefined,
+        () => undefined
+      )
+      return operation
+    }
     const clear = () => {
       if (timerRef.current) {
         clearTimeout(timerRef.current)
@@ -88,7 +163,7 @@ export function useConversationInitiative(enabledGate: boolean) {
       clear()
       timerRef.current = setTimeout(() => runTick?.(), delayMs)
     }
-    const applyFailureBackoff = (
+    const applyFailureBackoff = async (
       reason: string,
       details: {
         provider?: 'ollama' | 'lmstudio' | 'openai-compatible' | 'app'
@@ -97,7 +172,9 @@ export function useConversationInitiative(enabledGate: boolean) {
     ) => {
       const delayMs = initiativeRetryDelayMs(++failureCountRef.current)
       retryNotBeforeRef.current = Date.now() + delayMs
+      pendingAttemptRef.current = null
       logRuntime('initiative-retry-backoff', { ...details, reason, delayMs })
+      await persistSchedulerState()
       return delayMs
     }
 
@@ -187,7 +264,7 @@ export function useConversationInitiative(enabledGate: boolean) {
 
     const schedule = (reason?: string) => {
       clear()
-      if (disposed) return
+      if (disposed || !schedulerReadyRef.current || !schedulerHealthyRef.current) return
       if (useActivityStore.getState().mode !== 'none') return
       const delay = resolveDelayMs()
       if (delay == null) return
@@ -199,8 +276,50 @@ export function useConversationInitiative(enabledGate: boolean) {
     }
 
     const tick = async () => {
+      if (!schedulerReadyRef.current || !schedulerHealthyRef.current) return
       logRuntime('timer-fired', {}, 30_000)
-      retryNotBeforeRef.current = Date.now() + 30_000
+      if (generatingRef.current) {
+        retry(3000)
+        return
+      }
+      if (pendingAttemptRef.current) {
+        const messages = useChatStore
+          .getState()
+          .conversations.flatMap((conversation) => conversation.messages)
+        const recovered = reconcilePendingInitiativeAttempt(
+          readSchedulerState(),
+          messages,
+          Date.now()
+        )
+        if (recovered.outcome === 'delivered') {
+          applySchedulerState(recovered.state)
+          if (await persistSchedulerState()) schedule('reconciled-delivery')
+          return
+        }
+        if (recovered.outcome === 'waiting') {
+          applySchedulerState(recovered.state)
+          retry(Math.max(1000, recovered.state.retryNotBefore - Date.now()))
+          return
+        }
+        if (recovered.outcome === 'expired') {
+          applySchedulerState(recovered.state)
+          const delayMs = initiativeRetryDelayMs(++failureCountRef.current)
+          retryNotBeforeRef.current = Date.now() + delayMs
+          logRuntime('initiative-retry-backoff', {
+            reason: 'expired-attempt-lease',
+            delayMs
+          })
+          if (await persistSchedulerState()) retry(delayMs)
+          return
+        }
+      }
+      const attemptTime = Date.now()
+      const localDay = getInitiativeLocalDayKey(attemptTime)
+      if (sentTodayRef.current.day !== localDay) {
+        sentTodayRef.current = { day: localDay, count: 0 }
+      }
+      lastAttemptAtRef.current = attemptTime
+      retryNotBeforeRef.current = attemptTime + 30_000
       if (useActivityStore.getState().mode !== 'none') {
         logRuntime('blocked', { reason: 'activity-mode' }, 30_000)
         schedule('activity')
@@ -322,11 +441,6 @@ export function useConversationInitiative(enabledGate: boolean) {
           : 45_000
       if (lastRaw && isHarnessNoise(lastRaw)) {
         minUserIdleMs = Math.min(minUserIdleMs, fixedMin != null ? 15_000 : 45_000)
-      }
-
-      const dayKey = new Date().toISOString().slice(0, 10)
-      if (sentTodayRef.current.day !== dayKey) {
-        sentTodayRef.current = { day: dayKey, count: 0 }
       }
 
       const lastUserAt = [...conv.messages].reverse().find((m) => m.role === 'user')?.createdAt
@@ -514,10 +628,21 @@ export function useConversationInitiative(enabledGate: boolean) {
         const base = looksOllama ? ollamaBase : openAIBase
         if (!modelRaw) {
           logRuntime('blocked', { provider: runtime, reason: 'no-local-model' }, 30_000)
-          applyFailureBackoff('no-local-model', { provider: 'app' })
+          await applyFailureBackoff('no-local-model', { provider: 'app' })
           schedule('no-model')
           return
         }
+
+        const attemptStartedAt = Date.now()
+        const pendingAttempt: InitiativePendingAttempt = {
+          id: `initiative-${attemptStartedAt}-${Math.random().toString(36).slice(2, 10)}`,
+          conversationId: convId,
+          startedAt: attemptStartedAt,
+          leaseExpiresAt: attemptStartedAt + 3 * 60_000
+        }
+        pendingAttemptRef.current = pendingAttempt
+        retryNotBeforeRef.current = pendingAttempt.leaseExpiresAt
+        if (!(await persistSchedulerState())) return
 
         // S6 + thread gap (pivot = assistant stream done)
         let timeLine = ''
@@ -624,11 +749,13 @@ export function useConversationInitiative(enabledGate: boolean) {
                     relationshipStage: s.relationshipState?.stage
                   })
                 retryNotBeforeRef.current = Date.now() + intervalMin * 60_000
+                pendingAttemptRef.current = null
+                if (!(await persistSchedulerState())) return
                 schedule('n1-silence')
                 return
               }
               if (decision.reason === 'empty') {
-                applyFailureBackoff('decision-empty', {
+                await applyFailureBackoff('decision-empty', {
                   provider: looksOllama ? 'ollama' : 'lmstudio',
                   model: modelRaw
                 })
@@ -751,7 +878,7 @@ export function useConversationInitiative(enabledGate: boolean) {
           )
           initiativeWebHitsForMeta = initiativeWebHits
           if (generatedDecision.reason === 'empty') {
-            applyFailureBackoff('generation-empty', {
+            await applyFailureBackoff('generation-empty', {
               provider: looksOllama ? 'ollama' : 'lmstudio',
               model: modelRaw
             })
@@ -767,6 +894,8 @@ export function useConversationInitiative(enabledGate: boolean) {
                 relationshipStage: s.relationshipState?.stage
               })
             retryNotBeforeRef.current = Date.now() + intervalMin * 60_000
+            pendingAttemptRef.current = null
+            if (!(await persistSchedulerState())) return
             return
           }
           } // end if (!text) message LLM
@@ -1165,18 +1294,20 @@ export function useConversationInitiative(enabledGate: boolean) {
                 relationshipStage: s.relationshipState?.stage
               })
             retryNotBeforeRef.current = Date.now() + intervalMin * 60_000
+            pendingAttemptRef.current = null
             logRuntime('llm-chose-silence', {
               provider: looksOllama ? 'ollama' : 'lmstudio',
               model: modelRaw,
               reason: 'proposal-composition'
             })
+            if (!(await persistSchedulerState())) return
             return
           }
         } else if (templateDraft) {
           text = null
         }
         if (!text) {
-          applyFailureBackoff(
+          await applyFailureBackoff(
             templateDraft
               ? 'llm-composition-empty'
               : modelRaw
@@ -1201,6 +1332,33 @@ export function useConversationInitiative(enabledGate: boolean) {
           schedule(modelRaw ? 'llm-empty' : 'no-model')
           return
         }
+        const activeAttempt = pendingAttemptRef.current
+        if (!activeAttempt) {
+          await applyFailureBackoff('missing-attempt-lease', { provider: 'app' })
+          schedule('missing-attempt-lease')
+          return
+        }
+        const currentMessages = useChatStore
+          .getState()
+          .conversations.flatMap((conversation) => conversation.messages)
+        const alreadyDelivered = currentMessages.some(
+          (message) => message.meta?.initiativeAttemptId === activeAttempt.id
+        )
+        if (alreadyDelivered) {
+          const reconciled = reconcilePendingInitiativeAttempt(
+            readSchedulerState(),
+            currentMessages,
+            Date.now()
+          )
+          applySchedulerState(reconciled.state)
+          if (await persistSchedulerState()) schedule('reconciled-delivery')
+          return
+        }
+        if (!useChatStore.getState().conversations.some((conversation) => conversation.id === convId)) {
+          await applyFailureBackoff('conversation-removed', { provider: 'app' })
+          schedule('conversation-removed')
+          return
+        }
         try {
           onTemplateSent?.()
         } catch (error) {
@@ -1208,15 +1366,11 @@ export function useConversationInitiative(enabledGate: boolean) {
         }
 
         recentNudgesRef.current = [text, ...recentNudgesRef.current].slice(0, 12)
-        sentTodayRef.current.count += 1
-        failureCountRef.current = 0
-        retryNotBeforeRef.current = 0
-        lastInitiativeSentRef.current = Date.now()
-        scheduleAnchorRef.current = Date.now()
         store.addMessage(convId, {
           role: 'assistant',
           content: text,
           meta: {
+            initiativeAttemptId: activeAttempt.id,
             model: modelRaw
               ? (looksOllama ? modelRaw.split(':')[0] : modelRaw.split('/').pop()) + '·initiative'
               : 'initiative',
@@ -1248,6 +1402,28 @@ export function useConversationInitiative(enabledGate: boolean) {
                 : {})
           }
         })
+        const messagePersisted = flushChatStorePersistence()
+        if (messagePersisted) {
+          const sentAt = Date.now()
+          const sentDay = getInitiativeLocalDayKey(sentAt)
+          if (sentTodayRef.current.day !== sentDay) {
+            sentTodayRef.current = { day: sentDay, count: 0 }
+          }
+          sentTodayRef.current.count += 1
+          failureCountRef.current = 0
+          retryNotBeforeRef.current = 0
+          lastInitiativeSentRef.current = sentAt
+          scheduleAnchorRef.current = sentAt
+          ignoredCountRef.current = Math.min(8, ignoredCountRef.current + 1)
+          pendingAttemptRef.current = null
+          await persistSchedulerState()
+        } else {
+          logRuntime('initiative-message-persist-failed', {
+            reason: 'chat-store-write-failed',
+            errorCode: 'chat-store-write-failed'
+          })
+          console.error('[initiative] message not durably stored; retaining attempt lease')
+        }
         {
           const preview = (text || '').replace(/\s+/g, ' ').trim().slice(0, 120)
           void notifyUser((charName || 'Asistente') + ' te escribió', preview || 'Nuevo mensaje de iniciativa', {
@@ -1257,9 +1433,6 @@ export function useConversationInitiative(enabledGate: boolean) {
             silent: false
           })
         }
-        lastInitiativeSentRef.current = Date.now()
-        scheduleAnchorRef.current = Date.now()
-        ignoredCountRef.current = Math.min(8, ignoredCountRef.current + 1)
         if (typeof console !== 'undefined' && console.debug) {
           console.debug('[initiative] sent')
         }
@@ -1285,7 +1458,69 @@ export function useConversationInitiative(enabledGate: boolean) {
       })
     }
 
-    schedule('mount')
+    const initializeSchedulerState = async () => {
+      try {
+        const loaded = await window.kawaii.initiativeSchedulerStateLoad()
+        if (!loaded.ok) {
+          schedulerHealthyRef.current = false
+          logRuntime('scheduler-state-load-failed', {
+            reason: loaded.errorCode,
+            errorCode: loaded.errorCode
+          })
+          console.error('[initiative] scheduler state could not be loaded', loaded.errorCode)
+          return
+        }
+        applySchedulerState(loaded.state)
+        const messages = useChatStore
+          .getState()
+          .conversations.flatMap((conversation) => conversation.messages)
+        const reconciled = reconcilePendingInitiativeAttempt(
+          loaded.state,
+          messages,
+          Date.now()
+        )
+        applySchedulerState(reconciled.state)
+        let needsPersist = reconciled.outcome !== 'none'
+        if (reconciled.outcome === 'delivered') {
+          logRuntime('pending-attempt-reconciled', { reason: 'message-found' })
+        } else if (reconciled.outcome === 'waiting') {
+          logRuntime('pending-attempt-reconciled', {
+            reason: 'lease-active',
+            delayMs: Math.max(
+              0,
+              (pendingAttemptRef.current?.leaseExpiresAt || Date.now()) - Date.now()
+            )
+          })
+        } else if (reconciled.outcome === 'expired') {
+          const delayMs = initiativeRetryDelayMs(++failureCountRef.current)
+          retryNotBeforeRef.current = Math.max(
+            retryNotBeforeRef.current,
+            Date.now() + delayMs
+          )
+          logRuntime('pending-attempt-reconciled', {
+            reason: 'lease-expired',
+            delayMs
+          })
+        }
+
+        const currentDay = getInitiativeLocalDayKey(Date.now())
+        if (sentTodayRef.current.day !== currentDay) {
+          sentTodayRef.current = { day: currentDay, count: 0 }
+          needsPersist = true
+        }
+        schedulerReadyRef.current = true
+        if (needsPersist && !(await persistSchedulerState())) return
+        if (!disposed) schedule('mount')
+      } catch (error) {
+        schedulerHealthyRef.current = false
+        logRuntime('scheduler-state-load-failed', {
+          reason: 'ipc-error',
+          errorCode: 'ipc-error'
+        })
+        console.error('[initiative] scheduler state load IPC failed', error)
+      }
+    }
+    void initializeSchedulerState()
     const onStreamDone = (ev: Event) => {
       try {
         const d = (ev as CustomEvent).detail as { convId?: string }
@@ -1345,6 +1580,7 @@ export function useConversationInitiative(enabledGate: boolean) {
         prevInit = next
         failureCountRef.current = 0
         retryNotBeforeRef.current = 0
+        void persistSchedulerState()
         schedule('settings-initiative')
       }
     })
@@ -1363,6 +1599,7 @@ export function useConversationInitiative(enabledGate: boolean) {
       const last = conv.messages[conv.messages.length - 1]
       if (last?.role === 'user') {
         ignoredCountRef.current = 0
+        void persistSchedulerState()
         schedule('user-msg')
         return
       }

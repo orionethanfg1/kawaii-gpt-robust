@@ -31,6 +31,7 @@ import { registerAppSystemIpc } from './ipc/app-system-ipc'
 import { registerAgendaIpc } from './ipc/agenda-ipc'
 import { startAgendaScheduler } from './agenda-scheduler'
 import { registerSettingsBackupIpc } from './ipc/settings-backup-ipc'
+import { registerInitiativeStateIpc } from './ipc/initiative-state-ipc'
 import { registerSystemHardwareIpc } from './ipc/system-hardware-ipc'
 import { refreshModelCatalog } from './model-catalog-runtime'
 import { createWindow, focusMainWindow } from './window-bootstrap'
@@ -55,6 +56,7 @@ registerAppSystemIpc()
 registerAgendaIpc()
 try { startAgendaScheduler() } catch (e) { console.warn('[agenda] start', e) }
 registerSettingsBackupIpc()
+registerInitiativeStateIpc()
 registerSystemHardwareIpc()
 
 protocol.registerSchemesAsPrivileged([

@@ -217,7 +217,10 @@ export function applyUserMemoryFromTurn(
     }
     if (hasMemorySignal(facts)) {
       const prev = useSettingsStore.getState().settings.userMemory
-      const merged = mergeUserMemory(prev, facts)
+      const sourceRef = opts?.conversationId
+        ? { kind: 'conversation' as const, conversationId: opts.conversationId }
+        : undefined
+      const merged = mergeUserMemory(prev, facts, sourceRef)
       const ob = useSettingsStore.getState().settings.memoryOnboarding
       const step = (ob?.step || 'name') as OnboardingStep
       let nextOb = ob
@@ -279,7 +282,9 @@ export function applyUserMemoryFromTurn(
         .catch((error) => console.warn('[user-memory] write log failed', error))
     }
     try {
-      syncRelationshipFromTurn(trimmed)
+      syncRelationshipFromTurn(trimmed, undefined, {
+        conversationId: opts?.conversationId
+      })
     } catch {
       /* ignore */
     }

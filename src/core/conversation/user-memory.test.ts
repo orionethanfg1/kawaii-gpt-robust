@@ -7,6 +7,7 @@ import {
   buildSelectiveUserMemoryPrompt,
   buildRelationshipContinuityBlock
 } from './user-memory'
+import { indexUserMemoryItems } from './memory-typed-retrieve'
 import {
   shouldSendInitiative,
   parseInitiativeSnooze,
@@ -45,6 +46,22 @@ describe('user-memory relationship', () => {
   it('still captures a direct preference outside roleplay context', () => {
     const direct = extractUserFactsFromMessage('Me gusta el café de olla.')
     expect(direct.likes).toContain('café de olla')
+  })
+
+  it('stores source references for new preference records without attributing legacy items', () => {
+    const referenced = mergeUserMemory(
+      null,
+      { likes: ['café de olla'] },
+      { kind: 'conversation', conversationId: 'conv-1' }
+    )
+    const item = indexUserMemoryItems(referenced).find((candidate) =>
+      candidate.text.includes('café de olla')
+    )
+    expect(item?.sourceRef).toEqual({ kind: 'conversation', conversationId: 'conv-1' })
+    expect(item?.id).toBe(referenced.factEntries?.[0].id)
+
+    const legacy = indexUserMemoryItems({ likes: ['café de olla'] })
+    expect(legacy.find((candidate) => candidate.text === 'café de olla')?.sourceRef).toBeUndefined()
   })
 
   it('merge pins and builds prompt without listing order pressure', () => {

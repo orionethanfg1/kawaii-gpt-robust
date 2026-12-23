@@ -7,6 +7,7 @@ import {
   extractReactionFromAssistant,
   MAX_RELATIONSHIP_HISTORY
 } from '@core/character/relationship-detect'
+import type { AssistantMemory } from '@core/conversation/assistant-memory'
 import { useSettingsStore } from '@shared/lib/stores/settingsStore'
 
 export type RelationshipSyncResult = {
@@ -22,7 +23,8 @@ export type RelationshipSyncResult = {
  */
 export function syncRelationshipFromTurn(
   userText: string,
-  assistantText?: string
+  assistantText?: string,
+  context?: { conversationId?: string }
 ): RelationshipSyncResult {
   try {
     const settings = useSettingsStore.getState().settings
@@ -59,7 +61,8 @@ export function syncRelationshipFromTurn(
     }
     const history = [...(ch.relationshipHistory || []), entry].slice(-MAX_RELATIONSHIP_HISTORY)
 
-    let assistantMemory = useSettingsStore.getState().settings.assistantMemory
+    let assistantMemory: AssistantMemory =
+      useSettingsStore.getState().settings.assistantMemory
     let memoryEpisodes = (useSettingsStore.getState().settings as { memoryEpisodes?: unknown })
       .memoryEpisodes
     try {
@@ -72,7 +75,11 @@ export function syncRelationshipFromTurn(
       })
       memoryEpisodes = appendEpisode(memoryEpisodes as never, {
         summary: `El vínculo pasó de «${current || 'sin rol'}» a «${shift.toRole}».`,
-        tags: ['relationship', 'rol', String(shift.toRole).toLowerCase().slice(0, 24)]
+        tags: ['relationship', 'rol', String(shift.toRole).toLowerCase().slice(0, 24)],
+        conversationId: context?.conversationId,
+        sourceRef: context?.conversationId
+          ? { kind: 'conversation', conversationId: context.conversationId }
+          : undefined
       })
     } catch {
       /* E2 optional */

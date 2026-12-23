@@ -16,6 +16,7 @@ Use `PASS`, `FAIL`, `BLOCKED` o `NOT RUN` por prueba. Adjunte logs y pasos para 
 2. Tenga disponible un proveedor local o remoto funcional y anote el modelo seleccionado. Para probar una falla del proveedor, hágalo por separado.
 3. Use únicamente texto ficticio y un archivo de prueba que pueda borrar. Mantenga abiertos los logs de LM Studio/Ollama si valida una iniciativa.
 4. Anote la versión visible en la app. No marque como aprobado ningún paso que no haya ejecutado en esta versión.
+5. Antes de empezar, ejecute `npm run test:manual-core`. Este gate cubre lógica determinista; sus resultados no sustituyen los pasos de UI, Electron o proveedor real. La matriz y las limitaciones actuales están en [COMPANION-SMOKE.md](./COMPANION-SMOKE.md).
 
 ## P0 — Arranque, chat y UI
 
@@ -64,10 +65,9 @@ npx vitest run src/main/file-library.test.ts src/main/file-mutation-ticket.test.
 4. Pida leer `b1f-test.txt`. Verifique que el contenido leído coincide con el texto ficticio y que la lectura se realizó solo tras la petición explícita.
 5. Pida renombrar el archivo y rechace la aprobación. Compruebe que no cambió. Repita la operación y apruébela; el nombre debe cambiar solo tras el éxito de la herramienta.
 6. Solicite una edición pequeña. Antes de aprobar, compruebe que la tarjeta muestra el diff completo y la ruta. Rechace y verifique que el contenido queda intacto; repita y apruebe.
-7. Con una aprobación de edición pendiente, cambie el original desde el explorador. La aprobación antigua debe rechazarse y exigir una propuesta nueva.
-8. Pruebe mover/copiar a un destino existente. Debe rechazarse sin reemplazar el destino.
-9. Pida una ruta fuera de las carpetas administradas para lectura y mutación. Ambas acciones deben rechazarse.
-10. Revise el registro de auditoría en `userData/backups/file-audit.log`. Una operación rechazada no debe figurar como exitosa. Si la auditoría no puede escribirse, la app debe advertirlo explícitamente.
+7. Revise el registro de auditoría en `userData/backups/file-audit.log`. Una operación rechazada no debe figurar como exitosa. Si la auditoría no puede escribirse, la app debe advertirlo explícitamente.
+
+Las variantes de fuente cambiada durante aprobación, destino existente, ticket reutilizado y ruta externa se cubren con Vitest/IPC en la selección focalizada B1-F mostrada arriba; no hace falta repetirlas manualmente mientras esa selección pase. El recorrido visible de aprobación y diff sí permanece manual.
 
 ### Limpieza
 

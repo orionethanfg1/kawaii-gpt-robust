@@ -406,9 +406,13 @@ Se aplicó una primera pasada secuencial de contención y lógica; **M0–M4 no 
 
 **Gate:** escenarios iguales producen decisiones reproducibles con reloj/modelo falsos; personalidad, respuesta corta, silencio, salida vacía, proveedor caído, quiet hours y backoff pasan pruebas; persistencia/reinicio queda en B6.
 
+**I4 — Autodiagnóstico local (avance rev.ki):** Ajustes → Tester puede analizar determinísticamente hasta 250 eventos recientes del scheduler y proveedores locales. La UI presenta una causa probable, evidencia acotada y siguiente paso; el lector con lista permitida no expone prompts/conversaciones y no invoca un LLM. Sigue pendiente validar logs reales de LM Studio/Ollama, mejorar correlación causal y cubrir la UI en Electron. La reparación guiada/aprobada permanece en I5.
+
 ### B6 — Scheduler, tray y reanudación después de reinicio
 
 **Objetivo:** que seguimiento y notificación se ajusten a un contrato honesto de ciclo de vida.
+
+**Avance parcial (rev.kh):** el scheduler conversacional guarda cooldown, backoff, límite diario local, última evaluación/envío y lease pendiente en `userData/initiative-scheduler-v1.json`. Usa revisión CAS, escritura atómica, ID idempotente en el mensaje y reconciliación al reiniciar. El cambio no mantiene el scheduler activo con la app cerrada; aún requiere smoke de reinicio Electron/Windows y pruebas de carreras/errores de almacenamiento.
 
 - Definir diferencias de ventana minimizada, app en bandeja, salida explícita, crash, cierre de sesión y apagado del sistema.
 - Persistir trabajos y leases; al arrancar, recuperar vencidos, deduplicar entregas, aplicar expiración y evitar tormenta de notificaciones.

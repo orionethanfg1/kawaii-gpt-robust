@@ -1,3 +1,24 @@
+## 0.12.0-beta rev.kj
+
+- **Revisor LLM de memoria del usuario:** fallos temporales, modelo ausente, espera ocupada y readback fallido ya no cierran el turno como completado. Se conserva una cola solo en memoria, limitada a 40 turnos, y se reintenta como máximo un turno pendiente junto al actual en la siguiente respuesta completada.
+- **Seguridad de concurrencia y procedencia:** cambios concurrentes terminan la revisión sin reescribir memoria; los hechos recuperados guardan conversación y mensaje del usuario cuando está disponible. El revisor recibe la respuesta del asistente anterior solo como contexto.
+- **Diagnóstico/recuperación:** resultado y recuentos se registran sin prompt, respuesta ni muestras; las escrituras verificadas se reflejan en el log estructurado de memoria. «Mi fruta favorita» habilita la revisión explícita de favoritos.
+- **Validación:** 86 pruebas focalizadas aprobadas en 11 suites y `npm run build` aprobado. `npm run typecheck` continúa bloqueado por diagnósticos de tipos en varias áreas del proyecto.
+
+## 0.12.0-beta rev.ki
+
+- **Autodiagnóstico de iniciativas:** Ajustes → Tester analiza hasta 250 eventos locales del scheduler y runtime, con findings deterministas, evidencia mínima y siguientes pasos.
+- **Privacidad y límites:** el IPC lee un tail acotado y expone solo campos permitidos; prompts, respuestas y contenido arbitrario del JSONL se excluyen. La correlación de fallos de proveedor se etiqueta como contextual cuando no hay ID común.
+- **Sin reparaciones automáticas:** no se invoca LLM ni se modifican ajustes; reparación guiada con confirmación sigue pendiente (I5).
+- **Cobertura/documentación:** 8 pruebas nuevas para reglas y lectura IPC con lista permitida y tamaño acotado; 50 pruebas focalizadas pasan en 11 suites y `npm run build` pasa. `npm run typecheck` sigue bloqueado por diagnósticos preexistentes; falta smoke visual de Electron y validar contra logs reales.
+
+## 0.12.0-beta rev.kh
+
+- **Iniciativas durables (I3 parcial):** cooldown, backoff, contador diario local, última evaluación/envío y leases se guardan en un archivo dedicado de `userData`, versionado y escrito de forma atómica.
+- **Sin duplicados por reintento/reinicio:** revisión CAS serializa actualizaciones; el intento se persiste antes del LLM, el mensaje incluye su ID idempotente y se fuerza el flush del historial antes de confirmar el envío. Al arrancar, los mensajes se reconcilian con leases activos/vencidos.
+- **Fallo explícito y seguro:** estado corrupto, conflicto o error de escritura detiene nuevas generaciones y deja diagnóstico sin prompts/respuestas. No se guarda contenido conversacional en el archivo de estado.
+- **Pruebas/documentación:** pruebas de estado, reconciliación y expiración; smoke manual ampliado para reinicio e intento interrumpido. El scheduler sigue sin ejecutarse con la app cerrada; falta validar el ciclo real en Electron/Windows.
+
 ## 0.12.0-beta rev.kg
 
 - **Iniciativas por personalidad:** el modelo puede responder con texto natural breve sin `MENSAJE:` o elegir `SILENCIO`; el parser no convierte menciones de “silencio” dentro del mensaje en una decisión de callar. Reasoning privado no se usa como burbuja y se retira el descarte por eco parcial.

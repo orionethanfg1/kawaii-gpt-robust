@@ -635,7 +635,10 @@ export function useChat() {
               {
                 summary: `El usuario te llama de forma especial: ${names.slice(0, 3).join(', ')}.`,
                 tags: ['nickname', 'apodo', ...names.slice(0, 2).map((n) => n.toLowerCase())],
-                conversationId: convId || undefined
+                conversationId: convId || undefined,
+                sourceRef: convId
+                  ? { kind: 'conversation', conversationId: convId }
+                  : undefined
               }
             )
             useSettingsStore.getState().update({

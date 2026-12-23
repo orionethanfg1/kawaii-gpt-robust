@@ -1,6 +1,10 @@
 import { extractFavorites, favoritesToStrings, mergeFavoriteStrings } from './favorites'
 import { wantsDocumentOrStoryQuery } from '../chat/document-query-intent'
 import { retrieveTypedMemory, type MemoryQueryKind } from './memory-typed-retrieve'
+import {
+  createMemoryRecordId,
+  type MemorySourceReference
+} from './memory-source-reference'
 /**
  * Long-term user memory for companion + harness continuity.
  *
@@ -12,12 +16,14 @@ import { retrieveTypedMemory, type MemoryQueryKind } from './memory-typed-retrie
  */
 
 export type MemoryFact = {
+  id?: string
   text: string
   /** 0–1 importance; pinned => treated as high */
   importance?: number
   pinned?: boolean
   at?: number
   category?: 'general' | 'preference' | 'appearance' | 'goal' | 'person' | 'emotion' | 'work'
+  sourceRef?: MemorySourceReference
 }
 
 export type NamedPerson = {
@@ -197,7 +203,12 @@ export function buildUserMemoryPrompt(mem?: UserMemory | null): string {
 export function buildSelectiveUserMemoryPrompt(
   mem?: UserMemory | null,
   userText?: string,
-  opts?: { messageCount?: number; longChat?: boolean; includeIdentity?: boolean }
+  opts?: {
+    messageCount?: number
+    longChat?: boolean
+    includeIdentity?: boolean
+    contextText?: string
+  }
 ): string {
   if (!mem) return ""
   const q = String(userText || "")
@@ -221,7 +232,8 @@ export function buildSelectiveUserMemoryPrompt(
       userText: q,
       userMemory: mem,
       charBudget: longChat ? 480 : 340,
-      allowAssistant: false
+      allowAssistant: false,
+      contextText: opts?.contextText
     })
     typedKind = typed.kind
     if (typed.kind === 'assistant_self') {
@@ -527,7 +539,8 @@ export function extractUserFactsFromMessage(text: string): ExtractedFacts {
 
 export function mergeUserMemory(
   prev: UserMemory | undefined | null,
-  patch: ExtractedFacts
+  patch: ExtractedFacts,
+  sourceRef?: MemorySourceReference
 ): UserMemory {
   const base: UserMemory = {
     facts: [...(prev?.facts || [])],
@@ -540,6 +553,7 @@ export function mergeUserMemory(
     currentFocus: prev?.currentFocus,
     people: [...(prev?.people || [])],
     likes: [...(prev?.likes || [])],
+    favorites: [...(prev?.favorites || [])],
     dislikes: [...(prev?.dislikes || [])],
     emotionalNotes: [...(prev?.emotionalNotes || [])],
     relationshipSummary: prev?.relationshipSummary,
@@ -547,6 +561,7 @@ export function mergeUserMemory(
     lastRecalledAt: prev?.lastRecalledAt,
     updatedAt: Date.now()
   }
+  const preferenceRecords: string[] = []
 
   if (patch.userName && looksLikePersonName(patch.userName)) {
     base.userName = patch.userName
@@ -606,9 +621,11 @@ export function mergeUserMemory(
   if (patch.likes?.length) {
     const cleaned = patch.likes.map(normalizeLikePhrase).filter(Boolean) as string[]
     base.likes = dedupeStrings([...(base.likes || []), ...cleaned], 16)
+    preferenceRecords.push(...cleaned)
   }
   if (patch.favorites?.length) {
     base.favorites = mergeFavoriteStrings(base.favorites, patch.favorites, 10)
+    preferenceRecords.push(...patch.favorites.map((x) => `favorito:${String(x).trim()}`))
   }
   // Sanitize legacy garbage already stored (broken parens, pronouns as likes)
   if (base.likes?.length) {
@@ -617,6 +634,7 @@ export function mergeUserMemory(
   }
   if (patch.dislikes?.length) {
     base.dislikes = dedupeStrings([...(base.dislikes || []), ...patch.dislikes], 12)
+    preferenceRecords.push(...patch.dislikes.map((x) => `no:${String(x).trim()}`))
   }
   const standPatch = (patch as { standingInstructions?: string[] }).standingInstructions
   if (standPatch?.length) {
@@ -637,6 +655,36 @@ export function mergeUserMemory(
       else base.people!.push(p)
     }
     base.people = base.people!.slice(0, 12)
+  }
+  const upsertFactEntry = (
+    text: string,
+    category: NonNullable<MemoryFact['category']>,
+    importance: number
+  ) => {
+    const cleanText = text.trim().slice(0, 200)
+    if (!cleanText) return
+    const existing = base.factEntries!.find(
+      (f) => f.text.toLowerCase() === cleanText.toLowerCase()
+    )
+    if (existing) {
+      existing.id ||= createMemoryRecordId('user')
+      existing.at = Date.now()
+      existing.category = category
+      existing.importance = Math.max(existing.importance || 0, importance)
+      if (sourceRef) existing.sourceRef = sourceRef
+    } else {
+      base.factEntries!.push({
+        id: createMemoryRecordId('user'),
+        text: cleanText,
+        importance,
+        at: Date.now(),
+        category,
+        ...(sourceRef ? { sourceRef } : {})
+      })
+    }
+  }
+  for (const text of preferenceRecords) {
+    upsertFactEntry(text, 'preference', 0.65)
   }
   if (patch.facts?.length) {
     for (const raw of patch.facts) {
@@ -662,16 +710,20 @@ export function mergeUserMemory(
         (f) => f.text.toLowerCase() === text.toLowerCase()
       )
       if (existing) {
+        existing.id ||= createMemoryRecordId('user')
         if (pinned) existing.pinned = true
         existing.importance = Math.max(existing.importance || 0.5, pinned ? 0.95 : 0.6)
         existing.at = Date.now()
+        if (sourceRef) existing.sourceRef = sourceRef
       } else {
         base.factEntries!.push({
+          id: createMemoryRecordId('user'),
           text,
           pinned,
           importance: pinned ? 0.95 : 0.55,
           at: Date.now(),
-          category: 'general'
+          category: 'general',
+          ...(sourceRef ? { sourceRef } : {})
         })
       }
     }

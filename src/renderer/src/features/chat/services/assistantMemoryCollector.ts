@@ -11,6 +11,10 @@ import {
   classifyAssistantLikePhrase,
   isAssistantPreferenceQuestion
 } from '@core/conversation/assistant-memory'
+import {
+  createMemoryRecordId,
+  type MemorySourceReference
+} from '@core/conversation/memory-source-reference'
 import { resolveMirrorVsStore, ASSISTANT_MEMORY_VERSION } from '@core/conversation/assistant-memory-reconcile'
 import { reportMemoryCollectStatus } from '@core/conversation/memory-collect-status'
 import { recordMemoryWrite, clipSamples } from '@core/conversation/memory-write-log'
@@ -102,6 +106,8 @@ function persistedMemoryMatches(expected: AssistantMemory): boolean {
       'growthNotes',
       'likes',
       'favorites',
+      'preferenceEntries',
+      'preferredNameEntries',
       'dislikes',
       'habits',
       'boundaries',
@@ -160,6 +166,30 @@ export function persistAssistantMemoryTurnReceipt(receipt: string): boolean {
   }
 }
 
+function attachAssistantPreferenceReferences(
+  memory: AssistantMemory,
+  patch: Partial<Pick<AssistantMemory, 'likes' | 'favorites' | 'dislikes'>>,
+  sourceRef?: MemorySourceReference
+): AssistantMemory {
+  const entries = new Map(
+    (memory.preferenceEntries || []).map((entry) => [entry.text.toLowerCase(), entry])
+  )
+  for (const raw of [...(patch.likes || []), ...(patch.favorites || []), ...(patch.dislikes || [])]) {
+    const text = String(raw || '').trim()
+    if (!text) continue
+    const previous = entries.get(text.toLowerCase())
+    entries.set(text.toLowerCase(), {
+      id: previous?.id || createMemoryRecordId('assistant'),
+      text,
+      at: Date.now(),
+      ...(sourceRef || previous?.sourceRef
+        ? { sourceRef: sourceRef || previous?.sourceRef }
+        : {})
+    })
+  }
+  return { ...memory, preferenceEntries: [...entries.values()].slice(-40) }
+}
+
 /**
  * Force-write assistant memory to settings + mirror (bypasses soft merge quirks).
  */
@@ -171,13 +201,34 @@ export function forcePersistAssistantMemory(mem: AssistantMemory, turnReceipt?: 
         .slice(0, 12)
     const scrubReject = (xs?: string[]) =>
       (xs || []).filter((x) => !/^(así|asi|eso|esto)$/i.test(x)).slice(0, 6)
+    const likes = scrubLikes(mem.likes)
+    const favorites = Array.isArray(mem.favorites) ? mem.favorites.slice(0, 10) : []
+    const dislikes = Array.isArray(mem.dislikes) ? mem.dislikes.slice(0, 10) : []
+    const currentPreferences = new Set(
+      [...likes, ...favorites, ...dislikes].map((text) => text.trim().toLowerCase())
+    )
+    const preferredNames = Array.isArray(mem.preferredNames) ? mem.preferredNames.slice(0, 8) : []
     const clean = {
-      preferredNames: Array.isArray(mem.preferredNames) ? mem.preferredNames.slice(0, 8) : [],
+      preferredNames,
       rejectedNames: scrubReject(mem.rejectedNames),
       growthNotes: Array.isArray(mem.growthNotes) ? mem.growthNotes.slice(0, 10) : [],
-      likes: scrubLikes(mem.likes),
-      favorites: Array.isArray(mem.favorites) ? mem.favorites.slice(0, 10) : [],
-      dislikes: Array.isArray(mem.dislikes) ? mem.dislikes.slice(0, 10) : [],
+      likes,
+      favorites,
+      preferenceEntries: Array.isArray(mem.preferenceEntries)
+        ? mem.preferenceEntries
+            .filter((entry) => currentPreferences.has(entry.text.trim().toLowerCase()))
+            .slice(-40)
+        : [],
+      preferredNameEntries: Array.isArray(mem.preferredNameEntries)
+        ? mem.preferredNameEntries
+            .filter((entry) =>
+              preferredNames.some(
+                (name) => name.trim().toLowerCase() === entry.text.trim().toLowerCase()
+              )
+            )
+            .slice(-12)
+        : [],
+      dislikes,
       habits: Array.isArray(mem.habits) ? mem.habits.slice(0, 10) : [],
       boundaries: Array.isArray(mem.boundaries) ? mem.boundaries.slice(0, 8) : [],
       voiceNotes: Array.isArray(mem.voiceNotes) ? mem.voiceNotes.slice(0, 8) : [],
@@ -247,7 +298,12 @@ export function forcePersistAssistantMemory(mem: AssistantMemory, turnReceipt?: 
  */
 export function runAssistantMemoryCollector(
   replyText: string,
-  opts?: { userText?: string; turnReceipt?: string }
+  opts?: {
+    userText?: string
+    turnReceipt?: string
+    conversationId?: string
+    assistantMessageId?: string
+  }
 ): CollectAssistantMemoryResult | null {
   const settings = useSettingsStore.getState().settings
   // M1 pure gate: one collect decision per turn receipt (duplicate/retry → skip).
@@ -326,6 +382,19 @@ export function runAssistantMemoryCollector(
     return result
   }
 
+  const sourceRef = opts?.conversationId
+    ? {
+        kind: 'conversation' as const,
+        conversationId: opts.conversationId,
+        ...(opts.assistantMessageId ? { messageId: opts.assistantMessageId } : {})
+      }
+    : undefined
+  result.memory = attachAssistantPreferenceReferences(
+    result.memory,
+    result.extracted || {},
+    sourceRef
+  )
+
   const ok = forcePersistAssistantMemory(result.memory, opts?.turnReceipt)
   // M1: user forget/correct on this turn → durable block for late enrich/retry
   if (ok && opts?.turnReceipt && opsIndicateForgetOrCorrect(result.ops)) {
@@ -399,6 +468,8 @@ export function runAssistantMemoryCollector(
   if (ok && isAssistantPreferenceQuestion(opts?.userText)) {
     scheduleLlmAssistantMemoryEnrich(replyText, {
       userText: opts?.userText,
+      conversationId: opts?.conversationId,
+      assistantMessageId: opts?.assistantMessageId,
       turnReceipt: opts?.turnReceipt
     })
   }
@@ -430,7 +501,12 @@ export function peekAssistantMemoryMirror(): AssistantMemory | null {
  */
 export function scheduleLlmAssistantMemoryEnrich(
   replyText: string,
-  opts?: { userText?: string; turnReceipt?: string }
+  opts?: {
+    userText?: string
+    turnReceipt?: string
+    conversationId?: string
+    assistantMessageId?: string
+  }
 ): void {
   const text = String(replyText || '').trim()
   if (text.length < 80) return
@@ -492,7 +568,18 @@ export function scheduleLlmAssistantMemoryEnrich(
         return
       }
       const prev = current || emptyAssistantMemory()
-      const next = mergeAssistantMemory(prev, patch)
+      const sourceRef = opts?.conversationId
+        ? {
+            kind: 'conversation' as const,
+            conversationId: opts.conversationId,
+            ...(opts.assistantMessageId ? { messageId: opts.assistantMessageId } : {})
+          }
+        : undefined
+      const next = attachAssistantPreferenceReferences(
+        mergeAssistantMemory(prev, patch),
+        patch,
+        sourceRef
+      )
       const persistOk = forcePersistAssistantMemory(next)
       if (persistOk) {
         console.info('[assistant-memory] llm-enrich persisted', {

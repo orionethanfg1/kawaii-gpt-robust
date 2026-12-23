@@ -11,8 +11,11 @@ import {
   partitionAssistantLikes,
   classifyAssistantLikePhrase,
   isAssistantPreferenceQuestion,
-  isPreferenceActivityPhrase
+  isPreferenceActivityPhrase,
+  mergeAssistantMemoryEntries,
+  type AssistantMemoryEntry
 } from './assistant-memory'
+import { normalizeMemorySourceReference } from './memory-source-reference'
 
 /** Schema version written on every successful persist */
 export const ASSISTANT_MEMORY_VERSION = 1
@@ -107,6 +110,37 @@ export function migrateAssistantMemory(
       mem[key] = v.filter((x) => typeof x === 'string' && x.trim()).map((x) => String(x).trim()) as never
     } else if (v != null) {
       warnings.push(`invalid-${String(key)}`)
+    }
+    const normalizeEntries = (value: unknown): AssistantMemoryEntry[] => {
+      if (!Array.isArray(value)) return []
+      return value.flatMap((raw) => {
+        if (!raw || typeof raw !== 'object') return []
+        const entry = raw as Record<string, unknown>
+        const id = typeof entry.id === 'string' ? entry.id.trim() : ''
+        const text = typeof entry.text === 'string' ? entry.text.trim() : ''
+        const at = typeof entry.at === 'number' && Number.isFinite(entry.at) ? entry.at : 0
+        if (!id || !text || at <= 0) return []
+        const sourceRef = normalizeMemorySourceReference(entry.sourceRef)
+        return [{ id, text, at, ...(sourceRef ? { sourceRef } : {}) }]
+      })
+    }
+    const preferenceTexts = new Set(
+      [...(mem.likes || []), ...(mem.favorites || []), ...(mem.dislikes || [])].map((text) =>
+        text.toLowerCase()
+      )
+    )
+    const preferredNames = new Set((mem.preferredNames || []).map((text) => text.toLowerCase()))
+    mem.preferenceEntries = normalizeEntries(o.preferenceEntries).filter((entry) =>
+      preferenceTexts.has(entry.text.toLowerCase())
+    )
+    mem.preferredNameEntries = normalizeEntries(o.preferredNameEntries)
+      .filter((entry) => preferredNames.has(entry.text.toLowerCase()))
+      .slice(-12)
+    if (!Array.isArray(o.preferenceEntries) && o.preferenceEntries != null) {
+      warnings.push('invalid-preferenceEntries')
+    }
+    if (!Array.isArray(o.preferredNameEntries) && o.preferredNameEntries != null) {
+      warnings.push('invalid-preferredNameEntries')
     }
   }
   if (typeof o.updatedAt === 'number') mem.updatedAt = o.updatedAt
@@ -308,5 +342,14 @@ export function resolveMirrorVsStore(
     voiceNotes: m!.voiceNotes,
     relational: m!.relational
   }).memory
+  merged.preferenceEntries = mergeAssistantMemoryEntries(
+    s!.preferenceEntries || [],
+    m!.preferenceEntries || []
+  )
+  merged.preferredNameEntries = mergeAssistantMemoryEntries(
+    s!.preferredNameEntries || [],
+    m!.preferredNameEntries || [],
+    12
+  )
   return { memory: merged, source: 'merged' }
 }

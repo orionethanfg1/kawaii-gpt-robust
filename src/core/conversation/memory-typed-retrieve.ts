@@ -6,8 +6,14 @@
  */
 
 import type { UserMemory } from './user-memory'
-import { flattenFacts } from './user-memory'
 import type { AssistantMemory } from './assistant-memory'
+import {
+  isAssistantSelfAsk,
+  isGreetingOnly,
+  isUserPreferenceFollowup
+} from './memory-query-intent'
+import type { MemoryFact } from './user-memory'
+import type { MemorySourceReference } from './memory-source-reference'
 
 export type MemoryQueryKind =
   | 'identity'
@@ -45,6 +51,7 @@ export type TypedMemoryItem = {
   /** ms epoch if known */
   updatedAt?: number
   evidence?: string
+  sourceRef?: MemorySourceReference
 }
 
 export type TypedRetrieveResult = {
@@ -65,17 +72,10 @@ const STOP = new Set(
 
 export function classifyMemoryQueryKind(userText: string): MemoryQueryKind {
   const q = String(userText || '').toLowerCase().trim()
-  if (!q || q.length < 12) {
-    if (/^(hola|hey|buenas|buenos\s+d[ií]as|qu[eé]\s+tal|hi)\b/i.test(q) || q.length < 12) {
-      return q.length > 0 && q.length < 12 ? 'greeting' : 'general'
-    }
-  }
-  if (
-    /\b(te gusta|te gustan|te encanta|tus gustos|tu favorito|a ti te)\b/i.test(q) ||
-    /\b(qu[eé]|algo).{0,30}\b(guste|gustan).{0,15}\b(a ti|tuy)/i.test(q)
-  ) {
-    return 'assistant_self'
-  }
+  if (!q) return 'general'
+  if (isGreetingOnly(q)) return 'greeting'
+  if (isAssistantSelfAsk(q)) return 'assistant_self'
+  if (isUserPreferenceFollowup(q)) return 'preferences'
   if (/\b(mi nombre|c[oó]mo me (?:llamas|dices)|apodo|ll[aá]mame)\b/i.test(q)) return 'identity'
   if (/\b(apariencia|c[oó]mo me veo|mi aspecto|mi cabello|mi foto)\b/i.test(q)) return 'appearance'
   if (/\b(nuestra relaci[oó]n|nuestro v[ií]nculo|c[oó]mo vamos)\b/i.test(q)) return 'relationship'
@@ -154,32 +154,69 @@ function domainMatchesKind(domain: MemoryItemDomain, kind: MemoryQueryKind): boo
 export function indexUserMemoryItems(mem?: UserMemory | null): TypedMemoryItem[] {
   if (!mem) return []
   const out: TypedMemoryItem[] = []
+  const recordFor = (text: string, category?: MemoryFact['category']) =>
+    (mem.factEntries || []).find(
+      (entry) =>
+        entry.text.trim().toLowerCase() === text.trim().toLowerCase() &&
+        (!category || entry.category === category)
+    )
   const push = (
     domain: MemoryItemDomain,
     text: string,
     conf: number,
     prefix: string,
-    i: number
+    i: number,
+    record?: MemoryFact,
+    evidence?: string
   ) => {
     const t = String(text || '').trim()
     if (!t) return
-    out.push({
-      id: `u:${prefix}:${i}:${t.slice(0, 24)}`,
+    const itemText = t.slice(0, 200)
+    const existingIndex = out.findIndex(
+      (item) => item.domain === domain && item.text === itemText
+    )
+    const item: TypedMemoryItem = {
+      id: record?.id || `u:${prefix}:${i}:${itemText.slice(0, 24)}`,
       side: 'user',
       domain,
-      text: t.slice(0, 200),
+      text: itemText,
       confidence: conf,
-      updatedAt: mem.updatedAt
-    })
+      updatedAt: record?.at ?? mem.updatedAt,
+      sourceRef: record?.sourceRef,
+      evidence: evidence || (record?.pinned ? 'pinned' : undefined)
+    }
+    if (existingIndex >= 0) {
+      const previous = out[existingIndex]
+      out[existingIndex] = {
+        ...previous,
+        ...item,
+        id: record?.id || previous.id,
+        updatedAt: record?.at ?? previous.updatedAt,
+        sourceRef: record?.sourceRef || previous.sourceRef
+      }
+    } else {
+      out.push(item)
+    }
   }
   if (mem.userName) push('identity', `Nombre: ${mem.userName}`, 0.95, 'name', 0)
   if (mem.preferredName && mem.preferredName !== mem.userName) {
     push('identity', `Trato: ${mem.preferredName}`, 0.9, 'pref', 0)
   }
-  ;(mem.standingInstructions || []).forEach((x, i) => push('instruction', x, 0.9, 'si', i))
-  ;(mem.likes || []).forEach((x, i) => push('preference', x, 0.75, 'like', i))
-  ;(mem.favorites || []).forEach((x, i) => push('preference', `favorito:${x}`, 0.85, 'fav', i))
-  ;(mem.dislikes || []).forEach((x, i) => push('preference', `no:${x}`, 0.8, 'dis', i))
+  ;(mem.standingInstructions || []).forEach((x, i) =>
+    push('instruction', x, 0.9, 'si', i, undefined, 'standing')
+  )
+  ;(mem.likes || []).forEach((x, i) => {
+    const text = String(x)
+    push('preference', text, 0.75, 'like', i, recordFor(text, 'preference'))
+  })
+  ;(mem.favorites || []).forEach((x, i) => {
+    const text = `favorito:${x}`
+    push('preference', text, 0.85, 'fav', i, recordFor(text, 'preference'))
+  })
+  ;(mem.dislikes || []).forEach((x, i) => {
+    const text = `no:${x}`
+    push('preference', text, 0.8, 'dis', i, recordFor(text, 'preference'))
+  })
   ;(mem.goals || []).forEach((x, i) => push('goal', x, 0.8, 'goal', i))
   if (mem.currentFocus) push('goal', `enfoque:${mem.currentFocus}`, 0.7, 'focus', 0)
   ;(mem.people || []).forEach((p, i) => {
@@ -188,15 +225,39 @@ export function indexUserMemoryItems(mem?: UserMemory | null): TypedMemoryItem[]
   })
   if (mem.appearanceNotes) push('appearance', mem.appearanceNotes, 0.7, 'app', 0)
   if (mem.relationshipSummary) push('relationship', mem.relationshipSummary, 0.65, 'rel', 0)
+  const categoryDomain: Record<NonNullable<MemoryFact['category']>, MemoryItemDomain> = {
+    general: 'episode',
+    preference: 'preference',
+    appearance: 'appearance',
+    goal: 'goal',
+    person: 'person',
+    emotion: 'relationship',
+    work: 'goal'
+  }
   ;(mem.factEntries || []).forEach((fe, i) => {
     const text = String(fe?.text || '').trim()
     if (!text || /^INTIMACY_/i.test(text)) return
-    if (fe.pinned) push('instruction', text, 0.92, 'pin', i)
+    const domain = fe.pinned
+      ? 'instruction'
+      : fe.category
+        ? categoryDomain[fe.category]
+        : 'episode'
+    push(domain, text, fe.pinned ? 0.92 : 0.55, 'entry', i, fe, fe.pinned ? 'pinned' : undefined)
   })
-  flattenFacts(mem).forEach((f, i) => {
-    if (/^INTIMACY_/i.test(f)) return
-    if (/^DOC_/i.test(f)) push('document', f, 0.7, 'doc', i)
-    else push('episode', f, 0.55, 'fact', i)
+  ;(mem.facts || []).forEach((raw, i) => {
+    const text = String(raw || '').replace(/^PIN:\s*/i, '').trim()
+    if (!text || /^INTIMACY_/i.test(text)) return
+    if (/^DOC_/i.test(text)) {
+      push('document', text, 0.7, 'doc', i, recordFor(text))
+      return
+    }
+    const record = recordFor(text)
+    const domain = record?.pinned
+      ? 'instruction'
+      : record?.category
+        ? categoryDomain[record.category]
+        : 'episode'
+    push(domain, text, record?.pinned ? 0.92 : 0.55, 'fact', i, record, record?.pinned ? 'pinned' : undefined)
   })
   return out
 }
@@ -205,24 +266,32 @@ export function indexAssistantMemoryItems(mem?: AssistantMemory | null): TypedMe
   if (!mem) return []
   const out: TypedMemoryItem[] = []
   let i = 0
+  const recordFor = (text: string) =>
+    (mem.preferenceEntries || []).find(
+      (entry) => entry.text.trim().toLowerCase() === text.trim().toLowerCase()
+    )
   for (const x of mem.likes || []) {
+    const record = recordFor(String(x))
     out.push({
-      id: `a:like:${i++}`,
+      id: record?.id || `a:like:${i++}`,
       side: 'assistant',
       domain: 'assistant',
       text: String(x).slice(0, 160),
       confidence: 0.7,
-      updatedAt: mem.updatedAt
+      updatedAt: record?.at ?? mem.updatedAt,
+      sourceRef: record?.sourceRef
     })
   }
   for (const x of mem.favorites || []) {
+    const record = recordFor(String(x))
     out.push({
-      id: `a:fav:${i++}`,
+      id: record?.id || `a:fav:${i++}`,
       side: 'assistant',
       domain: 'assistant',
       text: String(x).slice(0, 160),
       confidence: 0.75,
-      updatedAt: mem.updatedAt
+      updatedAt: record?.at ?? mem.updatedAt,
+      sourceRef: record?.sourceRef
     })
   }
   return out
@@ -236,6 +305,10 @@ export type TypedRetrieveInput = {
   charBudget?: number
   /** Include assistant items only when kind is assistant_self */
   allowAssistant?: boolean
+  /** Recent local conversation text, used only to resolve a short possessive follow-up. */
+  contextText?: string
+  /** Override current time for deterministic retrieval tests. */
+  now?: number
 }
 
 /**
@@ -245,7 +318,12 @@ export type TypedRetrieveInput = {
 export function retrieveTypedMemory(input: TypedRetrieveInput): TypedRetrieveResult {
   const kind = classifyMemoryQueryKind(input.userText)
   const budget = Math.max(80, input.charBudget ?? 360)
-  const qToks = tokens(input.userText)
+  const queryText = isUserPreferenceFollowup(input.userText)
+    ? `${input.userText} ${input.contextText || ''}`
+    : input.userText
+  const qToks = tokens(queryText)
+  const now = input.now ?? Date.now()
+  const preferenceFollowup = isUserPreferenceFollowup(input.userText)
 
   let pool = [
     ...indexUserMemoryItems(input.userMemory),
@@ -254,6 +332,9 @@ export function retrieveTypedMemory(input: TypedRetrieveInput): TypedRetrieveRes
 
   // Domain filter
   pool = pool.filter((item) => {
+    if (kind === 'greeting') {
+      return item.domain === 'identity' || (item.domain === 'instruction' && item.evidence === 'standing')
+    }
     if (kind === 'assistant_self') return item.domain === 'assistant'
     if (item.domain === 'assistant') return false
     return domainMatchesKind(item.domain, kind)
@@ -263,7 +344,10 @@ export function retrieveTypedMemory(input: TypedRetrieveInput): TypedRetrieveRes
   type Ranked = TypedMemoryItem & { score: number }
   const ranked: Ranked[] = pool.map((item) => {
     const rel = relevanceScore(item.text, qToks)
-    const recency = item.updatedAt ? Math.min(0.15, 0.15) : 0
+    const ageDays = item.updatedAt
+      ? Math.max(0, (now - item.updatedAt) / (24 * 60 * 60 * 1000))
+      : Number.POSITIVE_INFINITY
+    const recency = Number.isFinite(ageDays) ? 0.15 * Math.exp(-ageDays / 90) : 0
     let score = item.confidence * 0.35 + rel * 0.55 + recency
     // Kind boost
     if (kind === 'preferences' && item.domain === 'preference') score += 0.1
@@ -286,8 +370,17 @@ export function retrieveTypedMemory(input: TypedRetrieveInput): TypedRetrieveRes
   ranked.sort((a, b) => b.score - a.score)
 
   // Threshold: require some score; greeting keeps identity if conf high
-  const minScore =
-    kind === 'greeting' ? 0.35 : kind === 'assistant_self' ? 0.25 : qToks.length ? 0.22 : 0.4
+  const minScore = preferenceFollowup
+    ? 0.2
+    : kind === 'greeting'
+      ? 0.35
+      : kind === 'assistant_self'
+        ? qToks.length
+          ? 0.25
+          : 0.2
+        : qToks.length
+          ? 0.22
+          : 0.4
 
   const selected: TypedMemoryItem[] = []
   let used = 0
@@ -299,6 +392,7 @@ export function retrieveTypedMemory(input: TypedRetrieveInput): TypedRetrieveRes
     selected.push(r)
     selectedIds.push(r.id)
     used += line.length + 1
+    if (preferenceFollowup && selected.length >= 1) break
     if (selected.length >= 8) break
   }
 
