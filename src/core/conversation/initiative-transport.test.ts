@@ -117,7 +117,7 @@ describe('initiative local transport', () => {
 })
 
 
-  it('uses reasoning_content for decision when content is empty (thinking kept on)', async () => {
+  it('never promotes reasoning_content to a user-facing initiative', async () => {
     mockedLocalHttp.mockResolvedValue({
       ok: true,
       status: 200,
@@ -142,7 +142,7 @@ describe('initiative local transport', () => {
       runtime: 'openai-compatible',
       messages: [{ role: 'user', content: '¿hablas?' }]
     })
-    expect(result || '').toMatch(/MENSAJE:/i)
+    expect(result).toBeNull()
   })
 
   it('prefers content over reasoning when both exist', async () => {

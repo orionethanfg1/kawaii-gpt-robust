@@ -92,6 +92,29 @@ export function initiativeMinutesForTone(
   return Math.max(4, Math.min(45, base))
 }
 
+export function initiativeRetryDelayMs(failureCount: number): number {
+  const attempt = Math.max(1, Math.floor(Number(failureCount) || 1))
+  return Math.min(15 * 60_000, 30_000 * 2 ** Math.min(attempt - 1, 5))
+}
+
+export function resolveInitiativeScheduleDelayMs(input: {
+  dueAt: number
+  now: number
+  retryNotBefore?: number
+}): number {
+  return Math.max(
+    1200,
+    Number(input.dueAt) - Number(input.now),
+    Number(input.retryNotBefore || 0) - Number(input.now)
+  )
+}
+
+export function isLocalInitiativeProvider(provider?: string): boolean {
+  return ['ollama', 'local-openai', 'openai-compatible'].includes(
+    String(provider || '').toLowerCase()
+  )
+}
+
 export function shouldSendInitiative(input: ShouldSendInitiativeInput): ShouldSendResult {
   const now = input.now ?? Date.now()
   if (input.enabled === false) return { ok: false, reason: 'disabled' }
@@ -178,9 +201,8 @@ export function buildInitiativeDecisionMessages(opts: {
       : '') +
     (opts.currentFocus ? `Enfoque actual: ${opts.currentFocus.slice(0, 160)}\n` : '') +
     (opts.timeHint ? `Tiempo del hilo: ${opts.timeHint}\n` : '') +
-    `Responde SOLO con una línea:\n` +
-    `- SILENCIO (si el usuario pidió no molestar o no puedes aportar nada natural)\n` +
-    `- MENSAJE: <texto breve en personaje>\n` +
+    `Tu personalidad, estilo y rol determinan si te nace iniciar, con qué frecuencia y cómo hablar; no uses un tono genérico.\n` +
+    `Responde SOLO con SILENCIO si eliges no hablar ahora. Si eliges hablar, escribe directamente el mensaje para ${user}, sin etiqueta ni explicaciones.\n` +
     `El pivote temporal es cuando terminaste de responder, no cuando empezaste a generar. ` +
     `No exijas que haya objetivos guardados: si faltan, evalúa la historia reciente y la relación para iniciar una conversación con sentido. ` +
     `El tiempo solo no basta para escribir, pero la falta de una tarea pendiente tampoco obliga a guardar silencio. ` +
@@ -197,13 +219,13 @@ export function buildInitiativeDecisionMessages(opts: {
   ]
 }
 
-/** True when text is prompt/instruction residue or analyst meta — never a chat bubble. */
+/** True only for unmistakable prompt residue or internal analysis, not ordinary prose. */
 export function looksLikeInitiativeMetaDump(text: string): boolean {
   const t = String(text || '').replace(/\s+/g, ' ').trim()
   if (!t) return true
   // Instruction template fragments from buildInitiative*Messages
   if (
-    /seguimiento concreto|responde exactamente\s*MENSAJE|o SILENCIO\.?["']?\s*$/i.test(t) ||
+    /responde exactamente\s*(?:MENSAJE|SILENCIO)\b/i.test(t) ||
     /<seguimiento[^>]*>/i.test(t) ||
     /\bMENSAJE\s*:\s*<[^>]+>/i.test(t)
   ) {
@@ -211,7 +233,7 @@ export function looksLikeInitiativeMetaDump(text: string): boolean {
   }
   // English analyst / scratchpad dumps (thinking models often leak these)
   if (
-    /\b(Last message from|The user's last message|current task|She needs to|He needs to|finish her thought|finish his thought)\b/i.test(
+    /\b((?:The )?last message from|The user's last message|current task|She needs to|He needs to|finish her thought|finish his thought)\b/i.test(
       t
     ) ||
     /\b(The user was|Gap is long|Better not bother|I should (?:message|ask|check))\b/i.test(t) ||
@@ -220,62 +242,38 @@ export function looksLikeInitiativeMetaDump(text: string): boolean {
   ) {
     return true
   }
-  // Third-person deliberation about messaging the user
+
   if (
-    /^(creo que|deber[ií]a|tal vez|quiz[aá]|podr[ií]a|ser[ií]a mejor|como (?:ia|modelo)|soy (?:una? )?(?:ia|modelo)|no puedo)\b/i.test(
-      t
-    ) ||
-    /\b(escribirle|mandarle|enviarle|responderle)\b/i.test(t)
+    /\b(?:I should (?:message|ask|check)|I need to (?:message|ask|check)|the user wants me to)\b/i.test(t) ||
+    /^(?:como (?:ia|modelo)|soy (?:una? )?(?:ia|modelo))\b/i.test(t)
   ) {
     return true
-  }
-  // Mostly English short dump without Spanish conversational markers
-  const letters = t.replace(/[^A-Za-záéíóúüñÁÉÍÓÚÜÑ]/g, '')
-  if (letters.length >= 40) {
-    const esHits = (t.match(/\b(?:qué|que|cómo|como|estás|estas|hola|amor|libro|trabajo|hoy|cuéntame|cuentame|por favor)\b/gi) || [])
-      .length
-    const enMeta = (t.match(/\b(?:the|user|message|response|task|should|needs|incomplete)\b/gi) || []).length
-    if (enMeta >= 3 && esHits === 0) return true
   }
   return false
 }
 
-export function parseInitiativeDecision(raw: string): { speak: boolean; text?: string } {
-  // Keep reasoning + answer together: thinking stays separate in the transport layer;
-  // here we only extract the decision label from whatever text we were given.
-  let t = String(raw || '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .trim()
-  if (!t) return { speak: false }
-  // SILENCIO without a MENSAJE label → do not speak
-  if (/\bSILENCIO\b/i.test(t) && !/\bMENSAJE\s*:/i.test(t)) return { speak: false }
-  if (/^SILENCIO\b/i.test(t)) return { speak: false }
-  // MENSAJE may appear after a reasoning paragraph (thinking models)
-  const labeled =
-    t.match(/^\s*MENSAJE\s*:\s*([\s\S]+)/i) ||
-    t.match(/\bMENSAJE\s*:\s*([\s\S]+)/i)
-  const labeledText = labeled?.[1]?.trim()
-  if (labeledText && labeledText.length >= 8) {
-    const cut = labeledText.split(/\n\s*(?:SILENCIO|MENSAJE)\s*:/i)[0].trim()
-    // Reject labeled payloads that are still meta/template residue
-    if (looksLikeInitiativeMetaDump(cut)) return { speak: false }
-    return { speak: true, text: cut.slice(0, 600) }
+export type InitiativeDecision = {
+  speak: boolean
+  text?: string
+  reason: 'message' | 'silence' | 'empty' | 'meta'
+}
+
+export function parseInitiativeDecision(raw: string): InitiativeDecision {
+  const t = String(raw || '').trim().replace(/^```(?:text)?\s*([\s\S]*?)\s*```$/i, '$1').trim()
+  if (!t) return { speak: false, reason: 'empty' }
+  if (/^SILENCIO[.!]?\s*$/i.test(t)) {
+    return { speak: false, reason: 'silence' }
   }
-  if (/^MENSAJE\b/i.test(t)) return { speak: false }
-  // Some local models omit the label and reply with free text.
-  // Accept a short plain reply that looks like a direct user-facing message,
-  // not third-person deliberation or meta commentary.
-  const plain = t.replace(/\s+/g, ' ').trim()
-  if (looksLikeInitiativeMetaDump(plain)) return { speak: false }
-  if (
-    plain.length >= 12 &&
-    plain.length <= 420 &&
-    !/^SILENCIO\b/i.test(plain) &&
-    !/^(no|nada|none|n\/a)\b/i.test(plain)
-  ) {
-    return { speak: true, text: plain.slice(0, 600) }
+
+  const labeled = t.match(/\bMENSAJE\s*:\s*([\s\S]*)$/i)
+  const message = (labeled ? labeled[1] : t).trim()
+  if (!message || /^MENSAJE(?:\s|$)/i.test(message)) {
+    return { speak: false, reason: 'empty' }
   }
-  return { speak: false }
+  if (looksLikeInitiativeMetaDump(message)) {
+    return { speak: false, reason: 'meta' }
+  }
+  return { speak: true, text: message.slice(0, 800), reason: 'message' }
 }
 
 export function buildInitiativeCompositionMessages(opts: {
@@ -348,6 +346,7 @@ export function buildInitiativeLlmMessages(opts: {
     `Estilo: ${(opts.style || '').slice(0, 180)}\n` +
     `Rol vínculo: ${opts.relationshipRole || ''}. Reacción típica: ${(opts.relationshipReaction || '').slice(0, 120)}\n` +
     `Tono: ${opts.tone || 'neutral'}.\n` +
+    `Tu personalidad, estilo y rol deciden si iniciar y la forma de hacerlo; no reemplaces tu voz por una plantilla ni un tono neutro.\n` +
     (opts.traits?.length ? `Rasgos: ${opts.traits.slice(0, 8).join(', ')}\n` : '') +
     (opts.tagline ? `Tagline: ${opts.tagline.slice(0, 120)}\n` : '') +
     `Reglas: escribe como ${name} en 1–3 frases; español natural; no digas que eres una iniciativa; ` +
@@ -364,12 +363,12 @@ export function buildInitiativeLlmMessages(opts: {
     `El pivote temporal es el fin de tu última respuesta (no el inicio del stream). ` +
     `No exijas que haya una meta persistida: también puedes retomar con naturalidad un tema compartido o interesarte por algo que el usuario contó. ` +
     `El tiempo sin mensajes no basta por sí solo, pero la falta de una tarea pendiente tampoco te obliga a callar. ` +
-    `No inventes progreso, no uses saludos genéricos ni preguntes solo si el usuario sigue ahí. Si no puedes aportar nada natural, responde SILENCIO.\n` +
+    `No inventes progreso, no uses saludos genéricos ni preguntes solo si el usuario sigue ahí. Si no puedes aportar nada natural, responde exactamente SILENCIO.\n` +
     (hoursDone >= 2 ? 'El seguimiento debe ser respetuoso y sin presión.\n' : '')
   const userMsg =
     'Últimas líneas del chat:\n' +
     (opts.recentLines || []).slice(-8).join('\n').slice(0, 1600) +
-    '\n\nResponde exactamente MENSAJE: <seguimiento concreto> o SILENCIO.'
+    '\n\nSi eliges no hablar, responde exactamente SILENCIO. Si eliges hablar, devuelve solo el mensaje dirigido al usuario, sin etiqueta ni análisis.'
   return [
     { role: 'system', content: sys },
     { role: 'user', content: userMsg }
@@ -382,7 +381,7 @@ export type InitiativeLlmResult = {
   content: string | null
   /** reasoning_content / thinking — not the chat bubble */
   reasoning: string | null
-  /** Best string to feed parseInitiativeDecision (content, else reasoning) */
+  /** Only user-facing content is eligible for a chat bubble. */
   decisionText: string | null
 }
 
@@ -438,8 +437,7 @@ export async function generateInitiativeWithLocalLlm(opts: {
       const content = String(msg?.content || '').trim() || null
       const reasoning =
         String(msg?.reasoning_content || msg?.reasoning || '').trim() || null
-      // Decision text: prefer content; if empty, parse labels from reasoning
-      const decisionText = (content || reasoning || null)?.slice(0, 1200) || null
+      const decisionText = content?.slice(0, 800) || null
       return {
         content: content ? content.slice(0, 800) : null,
         reasoning: reasoning ? reasoning.slice(0, 2000) : null,

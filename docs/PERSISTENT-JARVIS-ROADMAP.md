@@ -398,12 +398,13 @@ Se aplicó una primera pasada secuencial de contención y lógica; **M0–M4 no 
 **Objetivo:** conectar objetivos y observaciones con iniciativa útil, reutilizando N1/DecisionPacket.
 
 - Un filtro determinista descarta primero: evento repetido, objetivo ya cerrado, observación caducada, quiet hours, snooze, límite diario, app ocupada, modelo no disponible o bajo beneficio esperado.
-- Solo candidatos restantes llegan al DecisionPacket/modelo residente. La salida validada es `silence | ask | propose_action`; nunca texto libre que autoejecute una tool.
+- Solo candidatos restantes llegan al DecisionPacket/modelo residente. La personalidad y relación deciden si hablar y el contenido; `SILENCIO` explícito es válido, y cualquier respuesta natural no vacía se conserva aunque el modelo omita `MENSAJE:`. El parser solo descarta contenido vacío o residuos inequívocos de prompt/análisis; nunca convierte una plantilla local en iniciativa enviada.
+- La salida validada puede ser texto de chat, silencio o una propuesta tipada; nunca texto libre que autoejecute una tool. `reasoning` no sustituye al canal visible `content`.
 - Contexto mínimo y explicabilidad: relación con un objetivo, evidencia resumida, razón de contacto y momento de vencimiento.
 - Exigir que la propuesta pueda ser rechazada, pospuesta, silenciada por fuente o desactivada globalmente. Los rechazos e ignorados reducen frecuencia con una regla explícita, no se interpretan como consentimiento.
 - El modelo cargado se usa cuando está disponible y el candidato pasa los filtros; la memoria ocupada por sí sola no justifica una inferencia periódica.
 
-**Gate:** escenarios iguales producen decisiones reproducibles con reloj/modelo falsos; límite de intervenciones, quiet hours, dedupe y silencio pasan pruebas de calendario y reinicio.
+**Gate:** escenarios iguales producen decisiones reproducibles con reloj/modelo falsos; personalidad, respuesta corta, silencio, salida vacía, proveedor caído, quiet hours y backoff pasan pruebas; persistencia/reinicio queda en B6.
 
 ### B6 — Scheduler, tray y reanudación después de reinicio
 
@@ -411,10 +412,13 @@ Se aplicó una primera pasada secuencial de contención y lógica; **M0–M4 no 
 
 - Definir diferencias de ventana minimizada, app en bandeja, salida explícita, crash, cierre de sesión y apagado del sistema.
 - Persistir trabajos y leases; al arrancar, recuperar vencidos, deduplicar entregas, aplicar expiración y evitar tormenta de notificaciones.
+- Persistir última evaluación, cooldown/backoff, límite diario y claves idempotentes; recuperar vencidos con una decisión nueva y evitar reevaluación inmediata después de `SILENCIO`.
 - Notificación profunda conserva `goalId`/`proposalId`/conversación y valida que el objeto siga vigente al abrir.
 - Decidir mediante ADR qué se garantiza con scheduler interno y qué requiere mecanismo del SO. Mostrar claramente la limitación si el proceso está cerrado.
 
 **Gate:** exactly-once lógico bajo entrega al menos una vez (idempotency key); prueba en Windows empaquetado para tray, notificación, click, snooze, cancelación y reinicio.
+
+La ejecución por etapas, el contrato de personalidad, las señales de diagnóstico y el límite de reparación segura están detallados en [INITIATIVE-STABILITY-PLAN.md](./INITIATIVE-STABILITY-PLAN.md).
 
 ### B7 — Ejecución de acciones con autorización exacta
 

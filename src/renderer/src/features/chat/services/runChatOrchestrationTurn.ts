@@ -59,7 +59,7 @@ import { setIdleReviewStreamBusy } from './idleReviewRuntime'
 import { useActivityStore } from '@shared/lib/stores/activityStore'
 import { looksLikeIdentityReject } from '@core/generative/image-revision'
 import { notifyChatReply } from './chatNotify'
-import { annotateEmojisForModel, buildTimeAwarenessBlock } from '@core/conversation/initiative'
+import { annotateEmojisForModel } from '@core/conversation/initiative'
 
 export type ChatOrchestrationTurnCtx = {
   convId: string
@@ -834,33 +834,6 @@ export async function runChatOrchestrationTurn(ctx: ChatOrchestrationTurnCtx): P
       }
     } catch { /* ignore */ }
 
-
-      // Wall-clock gap (persisted createdAt → works after app restart)
-      try {
-        const msgs = conv?.messages ?? []
-        const last = msgs.length ? msgs[msgs.length - 1] : null
-        const lastAt =
-          last && typeof (last as { createdAt?: number }).createdAt === 'number'
-            ? (last as { createdAt: number }).createdAt
-            : typeof (conv as { updatedAt?: number } | undefined)?.updatedAt === 'number'
-              ? (conv as { updatedAt: number }).updatedAt
-              : 0
-        const live = useSettingsStore.getState().settings
-        const block = buildTimeAwarenessBlock({
-          lastMessageAt: lastAt,
-          personality: live.character?.personality,
-          style: live.character?.style,
-          relationshipRole: live.character?.relationshipRole,
-          traits: live.character?.traits,
-          tagline: live.character?.tagline,
-          characterName: live.character?.name
-        })
-        if (block) {
-          extraSystem = (extraSystem ? extraSystem + '\n\n' : '') + block
-        }
-      } catch {
-        /* ignore */
-      }
 
       try {
         const act = useActivityStore.getState()

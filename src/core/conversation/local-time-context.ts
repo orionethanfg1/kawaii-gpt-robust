@@ -13,6 +13,23 @@ export type LocalTimeContextInput = {
   characterName?: string
 }
 
+function getHourInTimeZone(now: Date, timeZone?: string): number {
+  try {
+    const hourPart = new Intl.DateTimeFormat('en-US', {
+      hour: 'numeric',
+      hourCycle: 'h23',
+      ...(timeZone ? { timeZone } : {})
+    })
+      .formatToParts(now)
+      .find((part) => part.type === 'hour')?.value
+    const hour = Number(hourPart)
+    if (Number.isInteger(hour) && hour >= 0 && hour < 24) return hour
+  } catch {
+    /* retain host-local hour if the requested zone is invalid */
+  }
+  return now.getHours()
+}
+
 export function buildLocalTimeContextBlock(input?: LocalTimeContextInput): string {
   const now = input?.now ?? new Date()
   const locale = input?.locale || 'es-MX'
@@ -46,7 +63,7 @@ export function buildLocalTimeContextBlock(input?: LocalTimeContextInput): strin
     timeStr = now.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
   }
 
-  const hour = now.getHours()
+  const hour = getHourInTimeZone(now, timeZone)
   let dayPart = 'noche'
   if (hour >= 5 && hour < 12) dayPart = 'mañana'
   else if (hour >= 12 && hour < 19) dayPart = 'tarde'
@@ -258,7 +275,7 @@ export function buildTemporalAwarenessBlock(input?: TemporalAwarenessInput): str
     timeStr = now.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
   }
 
-  const hour = now.getHours()
+  const hour = getHourInTimeZone(now, timeZone)
   let dayPart = 'noche'
   if (hour >= 5 && hour < 12) dayPart = 'mañana'
   else if (hour >= 12 && hour < 19) dayPart = 'tarde'

@@ -10,16 +10,16 @@ describe('N1 initiative decision', () => {
     expect(parseInitiativeDecision('silencio\n').speak).toBe(false)
   })
 
-  it('requires an explicit, non-empty MENSAJE decision', () => {
+  it('accepts a legacy label but does not publish an empty marker', () => {
     expect(parseInitiativeDecision('MENSAJE').speak).toBe(false)
     expect(parseInitiativeDecision('MENSAJE\nextra').speak).toBe(false)
     expect(parseInitiativeDecision('MENSAJE: Retomamos los bocetos pendientes?').speak).toBe(true)
   })
 
-  it('ambiguous prose defaults to silence', () => {
-    expect(parseInitiativeDecision('Creo que debería escribirle algo bonito').speak).toBe(
-      false
-    )
+  it('does not reject natural prose just because it begins with an opinion', () => {
+    expect(
+      parseInitiativeDecision('Creo que hoy te vendría bien descansar; aquí estoy.')
+    ).toMatchObject({ speak: true, reason: 'message' })
   })
 
   it('decision messages include personality and unanswered streak', () => {
@@ -32,6 +32,7 @@ describe('N1 initiative decision', () => {
     })
     expect(msgs[0].role).toBe('system')
     expect(msgs[0].content).toMatch(/sin respuesta/i)
-    expect(msgs[0].content).toMatch(/SILENCIO|MENSAJE/)
+    expect(msgs[0].content).toMatch(/personalidad.*determinan/i)
+    expect(msgs[0].content).toMatch(/SILENCIO/)
   })
 })

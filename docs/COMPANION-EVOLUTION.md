@@ -73,7 +73,7 @@ Visión en dos capas:
 
 | Capacidad | Qué hace | Estado aproximado |
 |-----------|----------|-------------------|
-| **Autodiagnóstico** | Tools/host: estado Ollama, LM, Forge, FaceID, red, keys | Funcional vía harness / `run_diagnosis` / probes |
+| **Autodiagnóstico** | Tools/host: estado Ollama, LM, Forge, FaceID, red, keys; eventos privados del timer/proveedor para iniciativas | Probes funcionales; el análisis determinista de la secuencia de iniciativa sigue pendiente |
 | **Mensajes humanos de error** | Traducir fallos técnicos a lenguaje claro + siguiente paso | Parcial (Forge, FaceID, runtime) |
 | **Recuperación de datos** | Backups / restore de ajustes y memoria | Base (gate al borrar, recovery) |
 | **Circuit breaker / failover** | Local ↔ cloud sin tumbar la UI | Implementado; afinar falsos positivos |
@@ -82,12 +82,19 @@ Visión en dos capas:
 
 | Capacidad | Objetivo |
 |-----------|----------|
-| **Detectar → proponer → ejecutar** | Ante error repetible (Forge apagado, FaceID ausente, modelo no cargado), sugerir acción y, con confirmación o política segura, ejecutar tool (`start_forge`, `ensure_faceid`, pull de modelo) |
+| **Detectar → proponer → ejecutar** | Ante error repetible (Forge apagado, FaceID ausente, modelo no cargado), sustentar la propuesta en eventos y requerir confirmación explícita antes de aplicar cambios allowlisted |
 | **Aprender de fallos de sesión** | No solo log: recordar “esta ruta falló” y evitar el mismo failover ciego |
 | **Autotest en chat** | El asistente valida contratos internos tras cambios (ya hay smoke/verify en CI; falta cerrar el loop “dile esto al chat”) |
 | **Plugins como extensiones** | Nuevas capacidades sin engordar `useChat` |
 
-La regla de ingeniería se mantiene: **diagnóstico y corrección viven en módulos/plugins**, no en el monolito del chat.
+La regla de ingeniería se mantiene: **diagnóstico y corrección viven en módulos/plugins**, no en el monolito del chat. El LLM puede explicar evidencia y sugerir una reparación, pero no editar código, ejecutar shell, borrar datos ni cambiar permisos por iniciativa propia.
+
+### Iniciativas — estabilidad y personalidad (rev.kg)
+
+- La personalidad decide si hablar y redacta el mensaje; `SILENCIO` explícito es válido y respeta el intervalo. Una salida natural breve no se descarta porque falte la etiqueta `MENSAJE:`.
+- El reasoning no se convierte en burbuja, los borradores locales necesitan redacción LLM y las respuestas vacías/fallos reciben backoff.
+- El cooldown está limitado a la vida del renderer; la reanudación tras reinicio y el análisis automático de `local-runtime.jsonl` permanecen en B6/fases I3–I4.
+- Plan, privacidad de eventos, reparación con confirmación y pruebas manuales: [INITIATIVE-STABILITY-PLAN.md](./INITIATIVE-STABILITY-PLAN.md).
 
 ---
 
@@ -103,8 +110,8 @@ La regla de ingeniería se mantiene: **diagnóstico y corrección viven en módu
 | Memoria dual usuario/asistente | **M0–M3 implementados** | Recolección y recuperación tipadas; E2E M1 y M4 siguen abiertos |
 | Individualidad al hablar de gustos | **Reciente** | No inyectar likes del usuario cuando preguntan *a ti* |
 | Relación evolutiva | **Parcial** | Stages + nicknames; aún poca “vida” espontánea estable |
-| Autodiagnóstico | **Útil** | Harness y probes; UX a veces ruidosa |
-| Autocorrección | **Temprana** | Más “sugerir” que “arreglar solo con criterio” |
+| Autodiagnóstico | **Útil, ampliándose** | Harness/probes; iniciativa registra eventos privados; falta correlación determinista en UI |
+| Autocorrección | **Guiada** | El LLM podrá proponer acciones con evidencia; cambios requieren aprobación exacta |
 | Identidad visual | **Baseline congelada** | FaceID/refs; no priorizar más prompts a ciegas |
 | Ingeniería / monolitos | **Avanzada** | Fases de send, postReplyFinalize, orchestration turn |
 
@@ -135,7 +142,7 @@ La fuente actual de alcance es el [roadmap persistente](./PERSISTENT-JARVIS-ROAD
 ### Qué falta (prioridad razonable)
 
 1. **Cerrar el loop companion** — que la memoria del asistente se llene de verdad en uso diario y se note en el tono (sin lists robóticas).
-2. **Iniciativa estable** — mensajes propios con calidez, sin plantillas visibles ni desactivarse tras harness.
+2. **Iniciativa estable** — mensajes definidos por personalidad, silencio respetado, respuestas no descartadas por formato y scheduler sin loops; faltan persistencia B6 y autodiagnóstico UI.
 3. **Autocorrección guiada** — de “Forge en error” a plan corto + tool, sin saturar el chat.
 4. **Pruebas de convivencia** — conversaciones largas con 14B: sin repetición de burbuja, sin mezclar gustos, sin perder nombre/rol.
 5. **Camino a 1.0** — instalador, E2E smoke del flujo principal, plugins de terceros documentados.

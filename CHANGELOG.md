@@ -1,3 +1,12 @@
+## 0.12.0-beta rev.kg
+
+- **Iniciativas por personalidad:** el modelo puede responder con texto natural breve sin `MENSAJE:` o elegir `SILENCIO`; el parser no convierte menciones de “silencio” dentro del mensaje en una decisión de callar. Reasoning privado no se usa como burbuja y se retira el descarte por eco parcial.
+- **Scheduler y fallos:** no mantiene sondeo si no hay conversación activa; aplica cooldown mínimo y backoff exponencial acotado ante respuesta vacía, fallo o modelo local ausente. El silencio elegido espera el intervalo de iniciativa.
+- **Modelo local correcto:** reutiliza el último modelo solo si su proveedor fue Ollama/OpenAI-compatible local; propuestas app-owned requieren composición del LLM antes de enviarse.
+- **Contexto temporal:** se elimina la capa temporal duplicada del turno y la franja del día se calcula en la misma zona horaria formateada.
+- **Diagnóstico y documentación:** se registran esperas de backoff sin prompts/respuestas; se añade el plan de iniciativa estable y se amplía el smoke manual. Persistencia tras reinicio y reparación guiada continúan pendientes.
+- **Validación:** 41 pruebas focalizadas pasan y `npm run build` pasa. `npm run typecheck` sigue bloqueado por deuda global previa; no reporta errores en el hook de iniciativa, su módulo core ni el contexto temporal. Hay diagnósticos existentes en otras áreas del orquestador y en el límite de proyecto del alias `@shared/version`.
+
 ## 0.12.0-beta rev.kf
 
 - **Lectura DOCX:** los `.docx` nuevos usan `read_and_remember` por defecto; la lectura progresiva explícita y una sesión progresiva ya iniciada conservan su comportamiento.

@@ -11,7 +11,10 @@ import {
   parseInitiativeDecision,
   detectInitiativeTone,
   generateInitiativeWithLocalLlm,
+  initiativeRetryDelayMs,
+  isLocalInitiativeProvider,
   initiativeMinutesForTone,
+  resolveInitiativeScheduleDelayMs,
   shouldSendInitiative
 } from '@core/conversation/initiative'
 import {
@@ -36,6 +39,8 @@ export function useConversationInitiative(enabledGate: boolean) {
   const lastIntimacyProposeRef = useRef(0)
   const ignoredCountRef = useRef(0)
   const sentTodayRef = useRef({ day: '', count: 0 })
+  const retryNotBeforeRef = useRef(0)
+  const failureCountRef = useRef(0)
 
   useEffect(() => {
     if (!enabledGate) return
@@ -83,6 +88,18 @@ export function useConversationInitiative(enabledGate: boolean) {
       clear()
       timerRef.current = setTimeout(() => runTick?.(), delayMs)
     }
+    const applyFailureBackoff = (
+      reason: string,
+      details: {
+        provider?: 'ollama' | 'lmstudio' | 'openai-compatible' | 'app'
+        model?: string
+      } = {}
+    ) => {
+      const delayMs = initiativeRetryDelayMs(++failureCountRef.current)
+      retryNotBeforeRef.current = Date.now() + delayMs
+      logRuntime('initiative-retry-backoff', { ...details, reason, delayMs })
+      return delayMs
+    }
 
     const isHarnessNoise = (m: {
       role?: string
@@ -118,7 +135,11 @@ export function useConversationInitiative(enabledGate: boolean) {
           /* */
         }
       } else if (snoozeUntil > Date.now()) {
-        return Math.min(60_000, Math.max(1000, snoozeUntil - Date.now() + 200))
+        return resolveInitiativeScheduleDelayMs({
+          dueAt: snoozeUntil + 200,
+          now: Date.now(),
+          retryNotBefore: retryNotBeforeRef.current
+        })
       }
 
       const tone = detectInitiativeTone({
@@ -156,10 +177,12 @@ export function useConversationInitiative(enabledGate: boolean) {
       // No mezclar "última iniciativa enviada" con "última actividad del chat"
       const anchor = Math.max(activityAt, scheduleAnchorRef.current, lastInitiativeSentRef.current)
       const dueAt = anchor + intervalMs
-      const wait = dueAt - Date.now()
-      // Never wait more than interval; never negative → fire soon
-      if (wait <= 0) return 1200
-      return Math.min(wait, intervalMs)
+      const now = Date.now()
+      return resolveInitiativeScheduleDelayMs({
+        dueAt,
+        now,
+        retryNotBefore: retryNotBeforeRef.current
+      })
     }
 
     const schedule = (reason?: string) => {
@@ -168,13 +191,7 @@ export function useConversationInitiative(enabledGate: boolean) {
       if (useActivityStore.getState().mode !== 'none') return
       const delay = resolveDelayMs()
       if (delay == null) return
-      if (
-        ['mount', 'settings-initiative', 'user-msg', 'assistant-done', 'activity-end', 'switch-conv'].includes(
-          String(reason || '')
-        )
-      ) {
-        logRuntime('timer-scheduled', { delayMs: delay, reason })
-      }
+      logRuntime('timer-scheduled', { delayMs: delay, reason }, 5000)
       if (typeof console !== 'undefined' && console.debug) {
         console.debug('[initiative] schedule', Math.round(delay / 1000) + 's', reason || '')
       }
@@ -183,6 +200,7 @@ export function useConversationInitiative(enabledGate: boolean) {
 
     const tick = async () => {
       logRuntime('timer-fired', {}, 30_000)
+      retryNotBeforeRef.current = Date.now() + 30_000
       if (useActivityStore.getState().mode !== 'none') {
         logRuntime('blocked', { reason: 'activity-mode' }, 30_000)
         schedule('activity')
@@ -202,13 +220,11 @@ export function useConversationInitiative(enabledGate: boolean) {
       const convId = store.activeId
       if (!convId) {
         logRuntime('blocked', { reason: 'no-active-conversation' }, 30_000)
-        schedule('no-conv')
         return
       }
       const conv = store.conversations.find((c) => c.id === convId)
       if (!conv || conv.messages.length < 1) {
         logRuntime('blocked', { reason: 'empty-conversation' }, 30_000)
-        schedule('empty')
         return
       }
 
@@ -433,14 +449,25 @@ export function useConversationInitiative(enabledGate: boolean) {
           (s as { preferredLocalModel?: string }).preferredLocalModel ||
           (s as { lastEffectiveLocalModel?: string }).lastEffectiveLocalModel ||
           ''
+        let lastAssistantRuntime: 'ollama' | 'openai-compatible' | undefined
         // Prefer the model that last replied in this chat (same resident as conversation)
         if (!modelRaw) {
           try {
             const lastAsst = [...(conv.messages || [])]
               .reverse()
-              .find((m) => m.role === 'assistant' && m.meta?.model && !/initiative|harness/i.test(String(m.meta.model)))
+              .find(
+                (m) =>
+                  m.role === 'assistant' &&
+                  m.meta?.model &&
+                  isLocalInitiativeProvider(String(m.meta.provider || '')) &&
+                  !/initiative|harness/i.test(String(m.meta.model))
+              )
             const mid = String(lastAsst?.meta?.model || '').replace(/·initiative$/i, '').trim()
-            if (mid && !isVisionModel(mid)) modelRaw = mid
+            if (mid && !isVisionModel(mid)) {
+              modelRaw = mid
+              lastAssistantRuntime =
+                lastAsst?.meta?.provider === 'ollama' ? 'ollama' : 'openai-compatible'
+            }
           } catch {
             /* */
           }
@@ -477,7 +504,7 @@ export function useConversationInitiative(enabledGate: boolean) {
             ? 'ollama'
             : runtimePreference === 'openai-compatible' || modelRaw.includes('/')
               ? 'openai-compatible'
-              : 'ollama'
+              : lastAssistantRuntime || 'ollama'
         const looksOllama = runtime === 'ollama'
         const ollamaBase = String(s.localBaseUrl || 'http://127.0.0.1:11434').replace(/\/+$/, '')
         const openAIBase =
@@ -487,6 +514,9 @@ export function useConversationInitiative(enabledGate: boolean) {
         const base = looksOllama ? ollamaBase : openAIBase
         if (!modelRaw) {
           logRuntime('blocked', { provider: runtime, reason: 'no-local-model' }, 30_000)
+          applyFailureBackoff('no-local-model', { provider: 'app' })
+          schedule('no-model')
+          return
         }
 
         // S6 + thread gap (pivot = assistant stream done)
@@ -569,27 +599,44 @@ export function useConversationInitiative(enabledGate: boolean) {
               if (typeof console !== 'undefined' && console.debug) {
                 console.debug('[initiative] N1 approved contextual follow-up')
               }
-            } else if (!decision.speak) {
-              const explicitSilence = /^\s*SILENCIO\b/i.test(decRaw || '')
+            } else {
               logRuntime(
-                explicitSilence ? 'llm-chose-silence' : 'llm-decision-empty',
-                { provider: looksOllama ? 'ollama' : 'lmstudio', model: modelRaw },
+                decision.reason === 'silence' ? 'llm-chose-silence' : 'llm-decision-empty',
+                {
+                  provider: looksOllama ? 'ollama' : 'lmstudio',
+                  model: modelRaw,
+                  reason: decision.reason
+                },
                 30_000
               )
-              // Empty / failed format: do NOT skip — generate a real message below
-              if (explicitSilence) {
+              if (decision.reason === 'silence') {
                 if (typeof console !== 'undefined' && console.debug) {
                   console.debug('[initiative] N1 SILENCIO', {
-                    unanswered: ignoredCountRef.current,
-                    raw: (decRaw || '').slice(0, 40)
+                    unanswered: ignoredCountRef.current
                   })
                 }
                 ignoredCountRef.current = Math.min(8, ignoredCountRef.current + 1)
+                failureCountRef.current = 0
+                const intervalMin =
+                  fixedMin ??
+                  initiativeMinutesForTone(tone, {
+                    ignoredCount: ignoredCountRef.current,
+                    relationshipStage: s.relationshipState?.stage
+                  })
+                retryNotBeforeRef.current = Date.now() + intervalMin * 60_000
                 schedule('n1-silence')
                 return
               }
+              if (decision.reason === 'empty') {
+                applyFailureBackoff('decision-empty', {
+                  provider: looksOllama ? 'ollama' : 'lmstudio',
+                  model: modelRaw
+                })
+                schedule('llm-empty')
+                return
+              }
               if (typeof console !== 'undefined' && console.debug) {
-                console.debug('[initiative] N1 ambiguous — continue to message', (decRaw || '').slice(0, 40))
+                console.debug('[initiative] N1 output not user-facing; retrying message generation')
               }
             }
           } catch (e) {
@@ -695,12 +742,32 @@ export function useConversationInitiative(enabledGate: boolean) {
           text = generatedDecision.speak ? generatedDecision.text || null : null
           logRuntime(
             text ? 'llm-generated-message' : 'llm-returned-no-message',
-            { provider: looksOllama ? 'ollama' : 'lmstudio', model: modelRaw },
+            {
+              provider: looksOllama ? 'ollama' : 'lmstudio',
+              model: modelRaw,
+              ...(generatedDecision.speak ? {} : { reason: generatedDecision.reason })
+            },
             30_000
           )
           initiativeWebHitsForMeta = initiativeWebHits
-          if (text && recentNudgesRef.current.some((r) => r && text!.includes(r.slice(0, 40)))) {
-            text = null
+          if (generatedDecision.reason === 'empty') {
+            applyFailureBackoff('generation-empty', {
+              provider: looksOllama ? 'ollama' : 'lmstudio',
+              model: modelRaw
+            })
+            schedule('llm-empty')
+            return
+          }
+          if (generatedDecision.reason === 'silence') {
+            failureCountRef.current = 0
+            const intervalMin =
+              fixedMin ??
+              initiativeMinutesForTone(tone, {
+                ignoredCount: ignoredCountRef.current,
+                relationshipStage: s.relationshipState?.stage
+              })
+            retryNotBeforeRef.current = Date.now() + intervalMin * 60_000
+            return
           }
           } // end if (!text) message LLM
 
@@ -1089,8 +1156,37 @@ export function useConversationInitiative(enabledGate: boolean) {
           })
           const compositionDecision = parseInitiativeDecision(composed || '')
           text = compositionDecision.speak ? compositionDecision.text || null : null
+          if (compositionDecision.reason === 'silence') {
+            failureCountRef.current = 0
+            const intervalMin =
+              fixedMin ??
+              initiativeMinutesForTone(tone, {
+                ignoredCount: ignoredCountRef.current,
+                relationshipStage: s.relationshipState?.stage
+              })
+            retryNotBeforeRef.current = Date.now() + intervalMin * 60_000
+            logRuntime('llm-chose-silence', {
+              provider: looksOllama ? 'ollama' : 'lmstudio',
+              model: modelRaw,
+              reason: 'proposal-composition'
+            })
+            return
+          }
+        } else if (templateDraft) {
+          text = null
         }
         if (!text) {
+          applyFailureBackoff(
+            templateDraft
+              ? 'llm-composition-empty'
+              : modelRaw
+                ? 'llm-empty'
+                : 'no-local-model',
+            {
+              provider: modelRaw ? (looksOllama ? 'ollama' : 'lmstudio') : 'app',
+              ...(modelRaw ? { model: modelRaw } : {})
+            }
+          )
           logRuntime('initiative-not-sent', {
             provider: modelRaw ? (looksOllama ? 'ollama' : 'lmstudio') : 'app',
             ...(modelRaw ? { model: modelRaw } : {}),
@@ -1113,6 +1209,8 @@ export function useConversationInitiative(enabledGate: boolean) {
 
         recentNudgesRef.current = [text, ...recentNudgesRef.current].slice(0, 12)
         sentTodayRef.current.count += 1
+        failureCountRef.current = 0
+        retryNotBeforeRef.current = 0
         lastInitiativeSentRef.current = Date.now()
         scheduleAnchorRef.current = Date.now()
         store.addMessage(convId, {
@@ -1163,7 +1261,7 @@ export function useConversationInitiative(enabledGate: boolean) {
         scheduleAnchorRef.current = Date.now()
         ignoredCountRef.current = Math.min(8, ignoredCountRef.current + 1)
         if (typeof console !== 'undefined' && console.debug) {
-          console.debug('[initiative] sent', text?.slice(0, 60))
+          console.debug('[initiative] sent')
         }
         logRuntime('initiative-sent', {
           provider: looksOllama ? 'ollama' : 'lmstudio',
@@ -1245,6 +1343,8 @@ export function useConversationInitiative(enabledGate: boolean) {
         next.disabledModels !== prevInit.disabledModels
       ) {
         prevInit = next
+        failureCountRef.current = 0
+        retryNotBeforeRef.current = 0
         schedule('settings-initiative')
       }
     })

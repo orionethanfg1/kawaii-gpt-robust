@@ -16,6 +16,15 @@ describe('T temporal awareness', () => {
     expect(b).toMatch(/Ahora:/)
   })
 
+  it('uses the requested timezone for the day part as well as the clock', () => {
+    const b = buildTemporalAwarenessBlock({
+      now: new Date('2026-12-09T02:30:00Z'),
+      mode: 'compact',
+      timeZone: 'Asia/Tokyo'
+    })
+    expect(b).toMatch(/· mañana\./i)
+  })
+
   it('includes silence from assistant-done pivot', () => {
     const now = new Date('2026-12-09T18:00:00').getTime()
     const anchors = resolveThreadTimeAnchors({

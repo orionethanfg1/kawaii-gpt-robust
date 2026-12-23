@@ -31,17 +31,22 @@ Use una conversación/perfil de prueba. En Ajustes → Memoria, anote el estado 
 
 ## A2 — Iniciativa generada por el LLM
 
-1. Active la iniciativa de forma explícita y use el intervalo mínimo permitido solo durante esta prueba. Anote la configuración inicial para restaurarla.
-2. Envíe un mensaje contextual ficticio con una posible continuación útil, por ejemplo: «Mañana tengo que ordenar las facturas para la cita».
-3. Espere el disparador sin enviar mensajes adicionales. Registre hora, texto recibido y si fue una iniciativa real o una plantilla repetida.
-4. Compruebe que el mensaje es contextual y natural, no una etiqueta/meta-instrucción ni una propuesta repetida sobre otra función.
-5. Responda a la iniciativa y compruebe que el siguiente ciclo se programa sin depender de editar otros ajustes o corregir otro sistema.
-6. Desactive iniciativa y espere al menos un intervalo. No debe llegar otro mensaje proactivo.
-7. En LM Studio/Ollama, confirme que hubo una petición real de chat con `messages` y una respuesta. Una petición `OPTIONS` aislada con error `'messages' field is required` **no** demuestra ejecución del LLM. Conserve hora, endpoint y modelo; redacte contenido privado.
+1. Active la iniciativa de forma explícita y use un intervalo breve solo para esta prueba; anote y restaure la configuración original.
+2. Seleccione un modelo local funcional. Use un perfil de prueba con personalidad claramente cálida y otro con personalidad reservada. En ambos, la iniciativa debe sonar como el personaje; la personalidad puede decidir no iniciar.
+3. Envíe un mensaje contextual ficticio con posible continuidad útil, por ejemplo: «Mañana tengo que ordenar las facturas para la cita». Espere el disparador sin escribir de nuevo.
+4. Compruebe que la respuesta del LLM llega aunque sea breve o no lleve `MENSAJE:`. Debe ser texto para el usuario, no reasoning, borrador analítico ni plantilla app-owned sin composición del LLM.
+5. Si el modelo responde exactamente `SILENCIO`, no debe aparecer burbuja. La app debe esperar el intervalo de iniciativa antes de volver a evaluarlo; el silencio no es un error.
+6. Desconecte temporalmente el proveedor o configure un modelo local inexistente. Confirme que se registra el error y el backoff crece; no debe repetir llamadas cada 1,2 s. Restaure el proveedor al terminar.
+7. Con una conversación cloud sin modelo local explícito, confirme que el ID cloud no se envía a Ollama/LM Studio. Sin conversación activa/vacía no debe haber sondeo continuo; abrir/seleccionar una conversación debe reactivar el ciclo.
+8. Desactive iniciativa y espere más de un intervalo. No debe llegar otro mensaje proactivo.
+9. En LM Studio/Ollama, confirme que hubo un `POST` real a `/v1/chat/completions` o `/api/chat` con `messages`. Un `OPTIONS` aislado con error `'messages' field is required` no demuestra ejecución del LLM.
+10. Revise `userData/diagnostics/local-runtime.jsonl` desde la ubicación mostrada en Ajustes → Diagnósticos. Correlacione `timer-scheduled`, `timer-fired`, `llm-chose-silence`, `initiative-retry-backoff`, `request-failed` e `initiative-sent`. Registre solo timestamp, evento, modelo, endpoint, estado, demora y razón; no copie prompt, respuesta, usuario, documentos ni cuerpo HTTP.
 
-**PASS:** opt-in respetado, petición LLM comprobable, mensaje pertinente no repetitivo y scheduler continúa/se detiene según el estado.
+**PASS:** personalidad respetada; el texto natural breve se conserva; el silencio explícito no genera burbuja; los fallos retroceden; la ruta local y los logs son verificables y privados.
 
-**FAIL:** no hay petición real, solo se envía una plantilla, se repite el tema, falla el reprogramado o se inicia con la función desactivada.
+**FAIL:** se descarta una respuesta natural por longitud/formato, se publica reasoning/plantilla sin LLM, se ignora `SILENCIO`, hay reintento rápido, el proveedor cloud se manda a un runtime local o iniciativa desactivada sigue enviando.
+
+Plan completo y fases pendientes: [INITIATIVE-STABILITY-PLAN.md](./INITIATIVE-STABILITY-PLAN.md).
 
 ## A3 — Conversaciones de regresión
 

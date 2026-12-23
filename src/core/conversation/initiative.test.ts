@@ -7,6 +7,9 @@ import {
   buildInitiativeLlmMessages,
   buildInitiativeCompositionMessages,
   parseInitiativeDecision,
+  initiativeRetryDelayMs,
+  isLocalInitiativeProvider,
+  resolveInitiativeScheduleDelayMs,
   parseInitiativeSnooze
 } from './initiative'
 
@@ -48,6 +51,32 @@ describe('initiative core', () => {
     const a = initiativeMinutesForTone('warm', { ignoredCount: 0 })
     const b = initiativeMinutesForTone('warm', { ignoredCount: 3 })
     expect(b).toBeGreaterThan(a)
+  })
+
+  it('bounds exponential retries and prevents overdue timers from spinning', () => {
+    expect(initiativeRetryDelayMs(1)).toBe(30_000)
+    expect(initiativeRetryDelayMs(2)).toBe(60_000)
+    expect(initiativeRetryDelayMs(99)).toBe(15 * 60_000)
+    expect(
+      resolveInitiativeScheduleDelayMs({
+        dueAt: 0,
+        now: 100_000,
+        retryNotBefore: 160_000
+      })
+    ).toBe(60_000)
+    expect(
+      resolveInitiativeScheduleDelayMs({
+        dueAt: 0,
+        now: 100_000
+      })
+    ).toBe(1200)
+  })
+
+  it('only reuses a previous model when its provider is local', () => {
+    expect(isLocalInitiativeProvider('ollama')).toBe(true)
+    expect(isLocalInitiativeProvider('local-openai')).toBe(true)
+    expect(isLocalInitiativeProvider('openai')).toBe(false)
+    expect(isLocalInitiativeProvider(undefined)).toBe(false)
   })
 
   it('detects warm tone', () => {

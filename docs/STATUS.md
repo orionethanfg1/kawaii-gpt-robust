@@ -3,9 +3,9 @@
 | Campo | Valor |
 |-------|--------|
 | Versión | **0.12.0-beta** |
-| Revisión | **rev.kf** |
+| Revisión | **rev.kg** |
 | Fuente de verdad del objetivo persistente | `docs/PERSISTENT-JARVIS-ROADMAP.md` |
-| Fecha de esta nota | 2026-12-22 |
+| Fecha de esta nota | 2026-12-23 |
 
 ## Gates memoria (M)
 
@@ -31,6 +31,7 @@
 | D0–D3 documento/elenco | **rev.kf:** DOCX nuevos usan lectura y memoria por defecto; resumen de capítulo LLM en segundo plano e índice contextual sin reabrir la fuente por una mención genérica. Smoke manual pendiente. |
 | B1.1+ fakes/E2E regresión | Abierto (fallos baseline conversation conocidos) |
 | T conciencia temporal/clima | **Cerrado parcial→T3 (rev.jv session durable)** |
+| Iniciativas | **rev.kg:** parser conserva salida natural breve, reasoning separado, silencio de personalidad/backoff, selección de modelo local y contexto temporal sin duplicado; persistencia, autodiagnóstico UI y reparación guiada siguen abiertos |
 | A actividades (ajedrez/aventura/resumen) | Planificado (no implementado) |
 | Archivos / harness | **B1-F implementado parcialmente (rev.kd); validación Electron abierta**. `list_library` enumera raíces gestionadas y navega/pagina un nivel a la vez; lectura limitada solo a petición; mutación y edición requieren preview/aprobación UI y ticket exacto de un uso. Las pruebas IPC focalizadas pasan. Sin raíces externas ni shell |
 
@@ -53,6 +54,16 @@ Antes de ampliar iniciativa o dar acceso a carpetas externas, cerrar el recorrid
 - Misión producto: `docs/MISSION.md`
 
 Los snapshots y notas de estado históricos anteriores a rev.kb se conservan como evidencia cronológica; para el estado actual se usa esta tabla y el encabezado vigente del roadmap.
+
+## Iniciativas y autodiagnóstico — rev.kg
+
+- La personalidad/relación decide hablar o callar. `SILENCIO` explícito se respeta por el intervalo; las respuestas naturales, incluso breves y sin etiqueta, no se pierden por el parser.
+- El canal de razonamiento ya no se usa como texto visible. Borradores locales de propuestas no se envían si falta composición del LLM.
+- El scheduler aplica cooldown mínimo y backoff exponencial limitado ante salidas vacías/fallos; sin conversación activa/vacía termina el timer. La persistencia entre reinicios sigue en B6.
+- Se unificó el bloque temporal del turno y la franja del día usa la zona horaria del bloque.
+- La app ya guarda eventos técnicos locales sin prompts ni cuerpos HTTP en `diagnostics/local-runtime.jsonl`; el análisis determinista del log y reparación aprobada por el usuario son siguientes fases, no se declaran implementados.
+- Validación de esta pasada: **41 pruebas focalizadas aprobadas**, `npm run build` aprobado; `npm run typecheck` sigue fallando por diagnósticos globales preexistentes en varias áreas y un límite de alias/proyecto. No quedan diagnósticos de TypeScript en `useConversationInitiative`, `initiative.ts` ni `local-time-context.ts`.
+- Plan, límites de privacidad, checklist y gates: [INITIATIVE-STABILITY-PLAN.md](./INITIATIVE-STABILITY-PLAN.md) y [COMPANION-SMOKE.md](./COMPANION-SMOKE.md).
 
 La suite automatizada cubre ahora la elegibilidad de memoria para respuestas incompletas/completadas y la selección del mensaje visible original en una continuación. Sigue pendiente validar el recorrido real de memoria en Electron con límite de tokens bajo y revisión del estado tras reinicio.
 
