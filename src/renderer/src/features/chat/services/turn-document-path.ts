@@ -160,6 +160,11 @@ export async function applyDocumentTurnPath(input: DocumentTurnPathInput): Promi
       const hasFreshDoc = Boolean(
         docAtts?.some((a) => a.textContent && String(a.textContent).trim().length > 80)
       )
+      if (hasDocAttachment && !hasFreshDoc) {
+        extraSystem =
+          (extraSystem ? extraSystem + '\n\n' : '') +
+          '[DOCUMENTO_SIN_TEXTO_UTIL] El archivo llegó adjunto pero el host no obtuvo texto legible (extracción vacía o no usable). Di con honestidad que no pudiste leer el contenido y pide reintentar con .txt/.md/.docx/.pdf; no inventes capítulos.'
+      }
       if (shouldHydrateDocumentSource && !hasFreshDoc) {
         const fromHist = findLatestDocText(getMessages())
         if (fromHist) recovered.push(fromHist)
@@ -266,6 +271,10 @@ export async function applyDocumentTurnPath(input: DocumentTurnPathInput): Promi
         })
         if (block) {
           extraSystem = (extraSystem ? extraSystem + '\n\n' : '') + block
+          if (hasFreshDoc || hasDocAttachment) {
+            extraSystem +=
+              '\n\n[ARCHIVO_YA_DISPONIBLE] El usuario adjuntó el documento en este mensaje y el host ya cargó su texto. Prohibido pedir que lo compartan de nuevo, que peguen el texto o que «suban el archivo»; responde como quien ya lo tiene delante.\n'
+          }
           if (forceDocContinue || bareSigue || /\[APP\].*lectura del documento/i.test(trimmed)) {
             extraSystem +=
               '\n\n[LECTURA DE DOCUMENTO — prioridad]\n' +

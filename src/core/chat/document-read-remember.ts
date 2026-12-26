@@ -293,21 +293,33 @@ export function applyDocMemoryRefinement(
 export function buildReadAndRememberOpinionBlock(opts: {
   state: DocReadingStateRemember
   fileName?: string
+  /** Optional opening sample so the model reacts to real text, not only the index. */
+  sampleBody?: string
 }): string {
   const name = opts.fileName || opts.state.fileName || 'documento'
   const index = buildDocumentMemoryIndexBlock(opts.state)
+  const sample = String(opts.sampleBody || '').trim().slice(0, 3500)
   const rules =
-    '[MODO_LEER_Y_RECORDAR] Ya se procesó el documento en memoria. Escribe UN solo resumen global y natural; ' +
-    'no hagas un resumen ni una respuesta por capítulo:\n' +
+    '[MODO_LEER_Y_RECORDAR] El archivo «' +
+    name +
+    '» YA está adjunto y procesado por el host en ESTE turno. ' +
+    'Escribe UN solo resumen global y natural; no hagas un resumen ni una respuesta por capítulo:\n' +
     '- Sintetiza de qué trata, el tono y la impresión general en unos 180–300 palabras.\n' +
-    '- Usa solo unos pocos detalles concretos del índice; no enumeres todos los capítulos.\n' +
+    '- Usa detalles concretos del índice o de la muestra; no inventes capítulos ausentes.\n' +
     '- Cierra con una observación general o una pregunta suave si cabe.\n' +
-    '- NO digas «continúa la lectura» ni pidas «sigue» para avanzar tramos: la ingesta ya ocurrió.\n' +
-    '- Para preguntas posteriores usa la memoria del tramo pertinente; solo una relectura/cita explícita carga la fuente.\n' +
+    '- PROHIBIDO pedir que el usuario comparta el archivo, el texto, un enlace o «el documento otra vez»: ya lo tienes.\n' +
+    '- PROHIBIDO decir que estás «lista para leer» como si aún no hubiera texto: la ingesta ya ocurrió.\n' +
+    '- NO digas «continúa la lectura» ni pidas «sigue» para avanzar tramos.\n' +
+    '- Para preguntas posteriores usa la memoria del tramo; solo una relectura/cita explícita recarga la fuente.\n' +
     '- Prohibido markdown de títulos (# ##); párrafos naturales.\n' +
-    `- Archivo: «${name}».`
+    '- Archivo: «' +
+    name +
+    '».'
 
-  return rules + '\n\n' + index
+  const sampleBlock = sample
+    ? '\n\n[MUESTRA_DEL_INICIO — texto real del archivo]\n' + sample
+    : ''
+  return rules + '\n\n' + index + sampleBlock
 }
 
 /** Detect user wants a specific passage not necessarily in the last prompt. */

@@ -1,3 +1,8 @@
+## 0.12.0-beta rev.kl
+
+- **Lectura de archivo adjunto:** el modo leer-y-recordar declara que el archivo **ya** está en el turno; prohíbe pedir de nuevo el texto/archivo; inyecta muestra del inicio.
+- **Host:** `[ARCHIVO_YA_DISPONIBLE]` tras carga fresca; `[DOCUMENTO_SIN_TEXTO_UTIL]` si el adjunto no trajo texto legible.
+
 ## 0.12.0-beta rev.kk
 
 - **Reintento durable del revisor de memoria:** se persisten hasta 40 referencias a conversación/mensaje y una huella SHA-256 del contenido semántico de memoria (excluye timestamps de actividad); nunca se copia texto de usuario/asistente a la cola. Al iniciar y cada 30 s, la app reanuda como máximo una revisión vencida cuando el chat está libre.

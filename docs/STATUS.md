@@ -3,7 +3,7 @@
 | Campo | Valor |
 |-------|--------|
 | Versión | **0.12.0-beta** |
-| Revisión | **rev.kk** |
+| Revisión | **rev.kl** |
 | Fuente de verdad del objetivo persistente | `docs/PERSISTENT-JARVIS-ROADMAP.md` |
 | Fecha de esta nota | 2026-12-26 |
 
@@ -118,7 +118,7 @@ La suite automatizada cubre ahora la elegibilidad de memoria para respuestas inc
 - Se registran estados y recuentos, sin texto de conversación ni muestras; las escrituras confirmadas usan el log estructurado. La señal explícita de favoritos incluye fruta.
 - **Validación:** 86 pruebas focalizadas aprobadas en 11 suites; build aprobado. El typecheck global continúa fallando por diagnósticos en varias áreas del proyecto.
 
-## Reintentos durables del revisor — rev.kk
+## Reintentos durables del revisor — rev.kl
 
 - Los fallos del revisor ya no dependen de que el usuario envíe otra respuesta: el runtime de `AppShell` revisa pendientes al iniciar y cada 30 segundos, procesando como máximo uno por ciclo cuando el chat está libre.
 - La cola local, limitada a 40 registros, conserva solo ID de conversación, ID de mensaje del usuario y asistente, marca temporal, contador y SHA-256 del contenido semántico de memoria (excluye `updatedAt`/`lastRecalledAt`). No conserva textos ni respuestas propuestas.

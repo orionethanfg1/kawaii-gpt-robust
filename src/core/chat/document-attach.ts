@@ -442,7 +442,7 @@ export function buildDocumentsWithState(
           } else {
             nextStates.push(rem)
             parts.push(
-              buildReadAndRememberOpinionBlock({ state: rem, fileName: d.name }) +
+              buildReadAndRememberOpinionBlock({ state: rem, fileName: d.name, sampleBody: full.slice(0, 3500) }) +
                 String.fromCharCode(10) +
                 '[SEEK] No se localizó un tramo concreto; responde desde el índice y el resumen sin inventar capítulos.'
             )
@@ -452,7 +452,7 @@ export function buildDocumentsWithState(
           continue
         }
         nextStates.push(rem)
-        parts.push(buildReadAndRememberOpinionBlock({ state: rem, fileName: d.name }))
+        parts.push(buildReadAndRememberOpinionBlock({ state: rem, fileName: d.name, sampleBody: full.slice(0, 3500) }))
         if (rem.rollingSummary?.trim()) rollingBits.push(buildRollingReadingBlock(rem))
         hints.push(
           rem.ingestComplete
