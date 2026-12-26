@@ -15,14 +15,21 @@ type FakeSettings = {
 }
 
 const fake = vi.hoisted(() => {
-  const state: { settings: FakeSettings; busy: boolean } = {
+  const state: {
+    settings: FakeSettings
+    busy: boolean
+    conversations: Array<Record<string, unknown>>
+    diskConversation: Record<string, unknown> | null
+  } = {
     settings: {
       localModel: 'test-model',
       localBaseUrl: '',
       localOpenAIBaseUrl: 'http://127.0.0.1:1234/v1',
       userMemory: { facts: [], likes: [] }
     },
-    busy: false
+    busy: false,
+    conversations: [] as Array<Record<string, unknown>>,
+    diskConversation: null as Record<string, unknown> | null
   }
   return {
     state,
@@ -46,6 +53,18 @@ vi.mock('@shared/lib/stores/settingsStore', () => ({
   }
 }))
 
+vi.mock('@shared/lib/stores/chatStore', () => ({
+  useChatStore: {
+    getState: () => ({ conversations: fake.state.conversations })
+  }
+}))
+
+vi.mock('./chatDiskSpill', () => ({
+  loadConversationFromDisk: async () => fake.state.diskConversation,
+  hydrateConversationIfNeeded: async (conversation: unknown) =>
+    fake.state.diskConversation || conversation
+}))
+
 vi.mock('./chatBusy', () => ({
   isChatBusy: () => fake.state.busy
 }))
@@ -67,7 +86,8 @@ function installStorage(): void {
   const data = new Map<string, string>()
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => data.get(key) || null,
-    setItem: (key: string, value: string) => data.set(key, String(value))
+    setItem: (key: string, value: string) => data.set(key, String(value)),
+    removeItem: (key: string) => data.delete(key)
   })
 }
 
@@ -84,6 +104,8 @@ describe('user memory LLM reviewer runtime', () => {
     vi.useRealTimers()
     installStorage()
     fake.state.busy = false
+    fake.state.conversations = []
+    fake.state.diskConversation = null
     fake.state.settings = {
       localModel: 'test-model',
       localBaseUrl: '',
@@ -154,13 +176,13 @@ describe('user memory LLM reviewer runtime', () => {
     fake.state.busy = true
     vi.useFakeTimers()
 
-    const firstAttempt = scheduleUserMemoryLlmReview(turn)
+    const firstAttempt = scheduleUserMemoryLlmReview({ ...turn, userMessageId: undefined })
     await vi.runAllTimersAsync()
     await firstAttempt
     expect(chat).not.toHaveBeenCalled()
 
     fake.state.busy = false
-    await scheduleUserMemoryLlmReview(turn)
+    await scheduleUserMemoryLlmReview({ ...turn, userMessageId: undefined })
     expect(chat).toHaveBeenCalledTimes(1)
   })
 
@@ -229,5 +251,47 @@ describe('user memory LLM reviewer runtime', () => {
     expect(log?.reason).toBe('llm-review')
     expect(log?.samples).toBeUndefined()
     expect(log?.conversationId).toBe(turn.convId)
+  })
+
+  it('resumes a failed review after module restart using only stored message references', async () => {
+    const { scheduleUserMemoryLlmReview } = await import('./userMemoryLlmReviewer')
+    fake.chat = async () => {
+      throw new Error('temporary provider failure')
+    }
+
+    await scheduleUserMemoryLlmReview(turn)
+    const queueKey = 'kawaii-user-memory-review-queue-v1'
+    const queued = JSON.parse(localStorage.getItem(queueKey) || '[]')
+    expect(queued).toHaveLength(1)
+    expect(JSON.stringify(queued)).not.toContain(turn.userText)
+    expect(queued[0]).toMatchObject({
+      conversationId: turn.convId,
+      assistantId: turn.assistantId,
+      userMessageId: turn.userMessageId,
+      attempts: 1
+    })
+
+    queued[0].nextAttemptAt = 0
+    localStorage.setItem(queueKey, JSON.stringify(queued))
+    fake.state.diskConversation = {
+      id: turn.convId,
+      messages: [
+        { id: turn.userMessageId, role: 'user', content: turn.userText },
+        { id: turn.assistantId, role: 'assistant', content: 'Tiene un sabor muy particular.' }
+      ]
+    }
+    fake.state.settings.userMemory = {
+      ...fake.state.settings.userMemory,
+      updatedAt: 123,
+      lastRecalledAt: 456
+    }
+    vi.resetModules()
+    fake.chat = async () => ({ content: '{"likes":["café de olla"]}' })
+
+    const { retryPersistedUserMemoryReviews } = await import('./userMemoryLlmReviewer')
+    await retryPersistedUserMemoryReviews()
+
+    expect(fake.state.settings.userMemory?.likes).toEqual(['café de olla'])
+    expect(localStorage.getItem(queueKey)).toBeNull()
   })
 })

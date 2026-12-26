@@ -1,3 +1,9 @@
+## 0.12.0-beta rev.kk
+
+- **Reintento durable del revisor de memoria:** se persisten hasta 40 referencias a conversación/mensaje y una huella SHA-256 del contenido semántico de memoria (excluye timestamps de actividad); nunca se copia texto de usuario/asistente a la cola. Al iniciar y cada 30 s, la app reanuda como máximo una revisión vencida cuando el chat está libre.
+- **Backoff y límites:** reintentos exponenciales (1 min a 1 h), máximo 12 intentos y expiración a los 14 días. Los cambios de memoria, IDs de fuente inexistentes, cola corrupta o fingerprint no verificable detienen/rechazan la reanudación con diagnóstico acotado.
+- **Cableado/validación:** runtime levantado desde `AppShell`; prueba de reinicio con texto ausente de la cola y rehidratación del chat desde disco. 87 pruebas focalizadas de memoria, build y `git diff --check` pasan; el typecheck global sigue bloqueado por diagnósticos existentes. Smoke Electron con proveedor local pendiente.
+
 ## 0.12.0-beta rev.kj
 
 - **Revisor LLM de memoria del usuario:** fallos temporales, modelo ausente, espera ocupada y readback fallido ya no cierran el turno como completado. Se conserva una cola solo en memoria, limitada a 40 turnos, y se reintenta como máximo un turno pendiente junto al actual en la siguiente respuesta completada.

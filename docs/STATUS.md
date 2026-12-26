@@ -3,9 +3,9 @@
 | Campo | Valor |
 |-------|--------|
 | Versión | **0.12.0-beta** |
-| Revisión | **rev.kj** |
+| Revisión | **rev.kk** |
 | Fuente de verdad del objetivo persistente | `docs/PERSISTENT-JARVIS-ROADMAP.md` |
-| Fecha de esta nota | 2026-12-23 |
+| Fecha de esta nota | 2026-12-26 |
 
 ## Gates memoria (M)
 
@@ -116,5 +116,14 @@ La suite automatizada cubre ahora la elegibilidad de memoria para respuestas inc
 - Un cambio concurrente de memoria cancela esa revisión y la cierra como conflicto, para que una extracción vieja no restaure un recuerdo que pudo corregirse u olvidarse.
 - El caller pasa el ID del mensaje del usuario como fuente y la respuesta del asistente anterior como contexto (nunca evidencia). La procedencia se valida en el readback cuando el merge crea `factEntries`.
 - Se registran estados y recuentos, sin texto de conversación ni muestras; las escrituras confirmadas usan el log estructurado. La señal explícita de favoritos incluye fruta.
-- **Límite pendiente:** la cola de reintentos es volátil y se pierde al reiniciar. No se guarda texto pendiente en disco. Si no hay otra respuesta completada en la sesión, el turno queda sin reintento automático.
 - **Validación:** 86 pruebas focalizadas aprobadas en 11 suites; build aprobado. El typecheck global continúa fallando por diagnósticos en varias áreas del proyecto.
+
+## Reintentos durables del revisor — rev.kk
+
+- Los fallos del revisor ya no dependen de que el usuario envíe otra respuesta: el runtime de `AppShell` revisa pendientes al iniciar y cada 30 segundos, procesando como máximo uno por ciclo cuando el chat está libre.
+- La cola local, limitada a 40 registros, conserva solo ID de conversación, ID de mensaje del usuario y asistente, marca temporal, contador y SHA-256 del contenido semántico de memoria (excluye `updatedAt`/`lastRecalledAt`). No conserva textos ni respuestas propuestas.
+- Antes de reintentar, busca los mensajes por ID (incluida rehidratación desde el spill de chats) y comprueba la huella de la memoria. Si se borró/cambió la fuente o cambió la memoria, elimina la tarea sin escribir; no puede resucitar un hecho corregido.
+- Backoff exponencial desde 1 minuto hasta 1 hora, máximo 12 intentos y caducidad en 14 días. Los cambios de proveedor/modelo se detectan en el siguiente sondeo; no se guarda una captura de configuración.
+- Si la plataforma no expone Web Crypto, no hay ID de mensaje, falla el almacenamiento o la cola está llena, la revisión actual aún puede ejecutarse, pero esa tarea no queda garantizada tras reiniciar.
+- **Validación:** prueba de reinicio confirma que la cola no contiene texto y que la revisión se recupera por referencias; 87 pruebas focalizadas de memoria aprobadas en 11 suites, build y `git diff --check` aprobados. Typecheck global sigue bloqueado por diagnósticos existentes.
+- **Pendiente de cierre:** smoke visual en Electron para confirmar reanudación real al arrancar con memoria y spill en disco; no se ha probado con proveedor local configurado en esta pasada.

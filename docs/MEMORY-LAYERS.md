@@ -50,8 +50,9 @@ Las nuevas preferencias del personaje pueden guardar referencia a la conversaci�
 - Al iniciar y desde «Recuperar de chats», el barrido determinista recorre una ventana acotada de conversaciones abiertas para rescatar apodos explícitos del asistente. Cada apodo recuperado conserva una referencia a la conversación; no copia el transcript ni activa extracción general de hechos del usuario.
 - La recolección histórica de hechos de usuario permanece pausada hasta contar con procedencia por hecho, revisión segura e idempotencia. La revisión de consistencia idle tampoco escribe recuerdos.
 - La migración y reconciliación de `assistantMemory` preservan los registros estructurados (`preferenceEntries` y `preferredNameEntries`) para que una escritura posterior no borre la procedencia.
-- El revisor LLM del usuario mantiene los fallos transitorios en una cola de sesión acotada y reintenta como máximo uno junto a una respuesta posterior; los conflictos con cambios concurrentes se descartan para no resucitar recuerdos corregidos. Registra estados/recuentos, nunca el texto del prompt o de la respuesta.
-- Las revisiones nuevas conservan referencia al mensaje del usuario y dan la respuesta del asistente anterior solo como contexto. La cola de reintentos es volátil; no persiste texto privado pendiente de revisión.
+- El revisor LLM del usuario conserva fallos transitorios en una cola local acotada que sobrevive reinicios usando solo IDs de mensaje y conversación, tiempos, intentos y una huella SHA-256 del contenido semántico de memoria (no de timestamps de actividad). El texto se recupera del chat ya guardado; no se copia a la cola.
+- Un runtime reanuda como máximo una revisión vencida cada 30 s si el chat está libre; usa backoff, tope de intentos y expiración. Compara la huella antes de continuar y descarta cambios concurrentes o fuentes ausentes; no restaura recuerdos corregidos.
+- Las revisiones conservan referencia al mensaje del usuario y dan la respuesta anterior del asistente solo como contexto. Diagnóstico limitado a estados y recuentos, sin texto ni muestras. Si no hay Web Crypto, identificador de fuente o almacenamiento, no se garantiza reanudación tras reiniciar.
 - La UI todavía no ofrece navegación desde cada recuerdo hasta su conversación/documento de origen.
 
 ## Revisión y límites de contexto

@@ -10,17 +10,35 @@ import { useSettingsStore } from '@shared/lib/stores/settingsStore'
 import type { Settings } from '@shared/types/settings'
 import { recordMemoryWrite } from '@core/conversation/memory-write-log'
 import type { MemorySourceReference } from '@core/conversation/memory-source-reference'
+import { useChatStore } from '@shared/lib/stores/chatStore'
 import { isChatBusy } from './chatBusy'
 
+const PENDING_REVIEW_STORAGE_KEY = 'kawaii-user-memory-review-queue-v1'
 const scheduledTurns = new Set<string>()
 const completedTurns = new Set<string>()
 type ReviewTask = {
   args: UserMemoryReviewArgs
   memorySnapshot: string
+  memoryFingerprint: string
 }
 const pendingTurns = new Map<string, ReviewTask>()
+type PendingReviewRecord = {
+  conversationId: string
+  assistantId: string
+  userMessageId: string
+  memoryFingerprint: string
+  enqueuedAt: number
+  attempts: number
+  nextAttemptAt: number
+}
 const MAX_COMPLETED_TURNS = 500
 const MAX_PENDING_TURNS = 40
+const MAX_REVIEW_ATTEMPTS = 12
+const REVIEW_RECORD_TTL_MS = 14 * 24 * 60 * 60 * 1000
+const REVIEW_RETRY_BASE_MS = 60_000
+const REVIEW_RETRY_MAX_MS = 60 * 60 * 1000
+let reviewRuntimeTimer: ReturnType<typeof setInterval> | null = null
+let drainingPersistedReviews = false
 
 type UserMemoryReviewArgs = {
   convId: string
@@ -45,11 +63,15 @@ export function findUserMemoryReviewContext(
   const assistantIndex = messages.findIndex((message) => message.id === assistantId)
   const beforeReply = messages.slice(0, assistantIndex >= 0 ? assistantIndex : messages.length)
   const normalize = (value: string) => value.replace(/\s+/g, ' ').trim().toLocaleLowerCase()
-  const isUserSource = (message: ReviewMessage) =>
-    message.role === 'user' &&
-    message.meta?.hideFromUi !== true &&
-    !message.meta?.kind?.startsWith('app-') &&
-    !/^\s*\[APP\]/i.test(String(message.content || ''))
+  const isUserSource = (message: ReviewMessage) => {
+      const kind = message.meta?.kind
+      return (
+        message.role === 'user' &&
+        message.meta?.hideFromUi !== true &&
+        !(typeof kind === 'string' && kind.startsWith('app-')) &&
+        !/^\s*\[APP\]/i.test(String(message.content || ''))
+      )
+    }
   const expectedUserText = normalize(String(userText || ''))
   let userIndex = -1
   for (let i = beforeReply.length - 1; i >= 0; i -= 1) {
@@ -200,6 +222,148 @@ function rememberCompletedTurn(turnKey: string): void {
   }
 }
 
+function semanticMemorySnapshot(memory: UserMemory | null | undefined): string {
+  const semanticMemory = { ...(memory || {}) }
+  delete semanticMemory.updatedAt
+  delete semanticMemory.lastRecalledAt
+  return JSON.stringify(semanticMemory)
+}
+
+async function fingerprintMemory(memory: UserMemory | null | undefined): Promise<string | null> {
+  try {
+    const subtle = globalThis.crypto?.subtle
+    if (!subtle) return null
+    const bytes = new TextEncoder().encode(semanticMemorySnapshot(memory))
+    const digest = await subtle.digest('SHA-256', bytes)
+    return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, '0')).join('')
+  } catch {
+    return null
+  }
+}
+
+function readPendingReviewRecords(): PendingReviewRecord[] {
+  try {
+    const raw = localStorage.getItem(PENDING_REVIEW_STORAGE_KEY)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) throw new Error('queue-not-array')
+    return parsed.filter((record): record is PendingReviewRecord => {
+      if (!record || typeof record !== 'object') return false
+      const item = record as Record<string, unknown>
+      return (
+        typeof item.conversationId === 'string' &&
+        item.conversationId.length > 0 &&
+        item.conversationId.length <= 512 &&
+        typeof item.assistantId === 'string' &&
+        item.assistantId.length > 0 &&
+        item.assistantId.length <= 512 &&
+        typeof item.userMessageId === 'string' &&
+        item.userMessageId.length > 0 &&
+        item.userMessageId.length <= 512 &&
+        typeof item.memoryFingerprint === 'string' &&
+        /^[a-f0-9]{64}$/i.test(item.memoryFingerprint) &&
+        typeof item.enqueuedAt === 'number' &&
+        Number.isFinite(item.enqueuedAt) &&
+        typeof item.attempts === 'number' &&
+        Number.isInteger(item.attempts) &&
+        item.attempts >= 0 &&
+        item.attempts < MAX_REVIEW_ATTEMPTS &&
+        typeof item.nextAttemptAt === 'number' &&
+        Number.isFinite(item.nextAttemptAt)
+      )
+    })
+  } catch (error) {
+    console.warn('[user-memory] llm-review queue read failed', {
+      errorName: error instanceof Error ? error.name : 'unknown'
+    })
+    return []
+  }
+}
+
+function writePendingReviewRecords(records: PendingReviewRecord[]): boolean {
+  try {
+    if (records.length) {
+      localStorage.setItem(PENDING_REVIEW_STORAGE_KEY, JSON.stringify(records))
+    } else {
+      localStorage.removeItem(PENDING_REVIEW_STORAGE_KEY)
+    }
+    return true
+  } catch (error) {
+    console.warn('[user-memory] llm-review queue write failed', {
+      errorName: error instanceof Error ? error.name : 'unknown'
+    })
+    return false
+  }
+}
+
+function upsertPendingReviewRecord(
+  args: UserMemoryReviewArgs,
+  memoryFingerprint: string
+): void {
+  if (!args.userMessageId) return
+  const records = readPendingReviewRecords()
+  const existing = records.find(
+    (record) =>
+      record.conversationId === args.convId && record.assistantId === args.assistantId
+  )
+  if (existing?.memoryFingerprint === memoryFingerprint) return
+  const updated = records.filter(
+    (record) =>
+      record.conversationId !== args.convId || record.assistantId !== args.assistantId
+  )
+  updated.push({
+    conversationId: args.convId,
+    assistantId: args.assistantId,
+    userMessageId: args.userMessageId,
+    memoryFingerprint,
+    enqueuedAt: existing?.enqueuedAt || Date.now(),
+    attempts: existing?.attempts || 0,
+    nextAttemptAt: existing?.nextAttemptAt || Date.now()
+  })
+  const capped = updated.slice(-MAX_PENDING_TURNS)
+  if (capped.length < updated.length) {
+    console.warn('[user-memory] llm-review outcome', {
+      status: 'pending-capacity',
+      evicted: updated.length - capped.length
+    })
+  }
+  writePendingReviewRecords(capped)
+}
+
+function finishPendingReviewRecord(
+  args: UserMemoryReviewArgs,
+  success: boolean
+): void {
+  const records = readPendingReviewRecords()
+  const record = records.find(
+    (item) =>
+      item.conversationId === args.convId && item.assistantId === args.assistantId
+  )
+  if (!record) return
+  const remaining = records.filter((item) => item !== record)
+  if (success) {
+    writePendingReviewRecords(remaining)
+    return
+  }
+
+  const attempts = record.attempts + 1
+  if (attempts >= MAX_REVIEW_ATTEMPTS) {
+    writePendingReviewRecords(remaining)
+    console.warn('[user-memory] llm-review outcome', {
+      status: 'retry-limit',
+      conversationId: args.convId,
+      assistantId: args.assistantId,
+      attempts
+    })
+    return
+  }
+  const delay = Math.min(REVIEW_RETRY_BASE_MS * 2 ** (attempts - 1), REVIEW_RETRY_MAX_MS)
+  writePendingReviewRecords([
+    ...remaining,
+    { ...record, attempts, nextAttemptAt: Date.now() + delay }
+  ])
+}
+
 function patchCounts(patch: Partial<ExtractedFacts>): Record<string, number> {
   return {
     facts: patch.facts?.length || 0,
@@ -223,7 +387,10 @@ async function reviewPendingTurn(turnKey: string, task: ReviewTask): Promise<voi
   let writeAttempted = false
   let loggedPatch: Partial<ExtractedFacts> = {}
   try {
-    if (JSON.stringify(useSettingsStore.getState().settings.userMemory || null) !== task.memorySnapshot) {
+    if (
+      semanticMemorySnapshot(useSettingsStore.getState().settings.userMemory) !==
+      task.memorySnapshot
+    ) {
       status = 'memory-conflict'
       shouldComplete = true
       return
@@ -238,7 +405,7 @@ async function reviewPendingTurn(turnKey: string, task: ReviewTask): Promise<voi
     }
 
     const before = useSettingsStore.getState().settings
-    if (JSON.stringify(before.userMemory || null) !== task.memorySnapshot) {
+    if (semanticMemorySnapshot(before.userMemory) !== task.memorySnapshot) {
       status = 'memory-conflict'
       shouldComplete = true
       return
@@ -276,7 +443,7 @@ async function reviewPendingTurn(turnKey: string, task: ReviewTask): Promise<voi
       task.args.userText
     )
     const current = useSettingsStore.getState().settings.userMemory
-    if (JSON.stringify(current || null) !== task.memorySnapshot) {
+    if (semanticMemorySnapshot(current) !== task.memorySnapshot) {
       status = 'memory-conflict'
       shouldComplete = true
       return
@@ -354,9 +521,11 @@ async function reviewPendingTurn(turnKey: string, task: ReviewTask): Promise<voi
     if (shouldComplete) {
       pendingTurns.delete(turnKey)
       rememberCompletedTurn(turnKey)
+      finishPendingReviewRecord(task.args, true)
     } else {
       pendingTurns.delete(turnKey)
       pendingTurns.set(turnKey, task)
+      finishPendingReviewRecord(task.args, false)
     }
     console.info('[user-memory] llm-review outcome', {
       status,
@@ -391,7 +560,16 @@ export async function scheduleUserMemoryLlmReview(args: UserMemoryReviewArgs): P
   }
   const task = existingTask || {
     args: { ...args, userText: text },
-    memorySnapshot: JSON.stringify(useSettingsStore.getState().settings.userMemory || null)
+    memorySnapshot: semanticMemorySnapshot(useSettingsStore.getState().settings.userMemory),
+    memoryFingerprint: args.userMessageId
+      ? (await fingerprintMemory(useSettingsStore.getState().settings.userMemory)) || ''
+      : ''
+  }
+  if (!task.memoryFingerprint && args.userMessageId) {
+    console.warn('[user-memory] llm-review queue not durable; memory fingerprint unavailable')
+  }
+  if (!existingTask && task.memoryFingerprint) {
+    upsertPendingReviewRecord(task.args, task.memoryFingerprint)
   }
   pendingTurns.set(turnKey, task)
 
@@ -402,5 +580,150 @@ export async function scheduleUserMemoryLlmReview(args: UserMemoryReviewArgs): P
   if (previousPendingKey) {
     const previousTask = pendingTurns.get(previousPendingKey)
     if (previousTask) await reviewPendingTurn(previousPendingKey, previousTask)
+  }
+}
+
+async function restorePendingReview(record: PendingReviewRecord): Promise<void> {
+  const memory = useSettingsStore.getState().settings.userMemory
+  const fingerprint = await fingerprintMemory(memory)
+  if (!fingerprint || fingerprint !== record.memoryFingerprint) {
+    finishPendingReviewRecord(
+      {
+        convId: record.conversationId,
+        assistantId: record.assistantId,
+        userMessageId: record.userMessageId,
+        userText: ''
+      },
+      true
+    )
+    console.info('[user-memory] llm-review outcome', {
+      status: fingerprint ? 'memory-conflict' : 'fingerprint-unavailable',
+      conversationId: record.conversationId,
+      assistantId: record.assistantId
+    })
+    return
+  }
+
+  const { loadConversationFromDisk, hydrateConversationIfNeeded } = await import('./chatDiskSpill')
+  const partial = useChatStore
+    .getState()
+    .conversations.find((conversation) => conversation.id === record.conversationId)
+  const conversation = partial
+    ? await hydrateConversationIfNeeded(partial)
+    : await loadConversationFromDisk(record.conversationId)
+  if (!conversation) {
+    console.warn('[user-memory] llm-review outcome', {
+      status: 'source-conversation-missing',
+      conversationId: record.conversationId,
+      assistantId: record.assistantId
+    })
+    finishPendingReviewRecord(
+      {
+        convId: record.conversationId,
+        assistantId: record.assistantId,
+        userMessageId: record.userMessageId,
+        userText: ''
+      },
+      true
+    )
+    return
+  }
+
+  const userMessage = conversation.messages.find(
+    (message) => message.id === record.userMessageId && message.role === 'user'
+  )
+  const assistantMessage = conversation.messages.find(
+    (message) => message.id === record.assistantId && message.role === 'assistant'
+  )
+  if (
+    !userMessage ||
+    !assistantMessage ||
+    !shouldReviewUserMemoryText(String(userMessage.content || '')) ||
+    userMessage.meta?.hideFromUi === true ||
+    String(userMessage.content || '').trim().startsWith('[APP]')
+  ) {
+    console.warn('[user-memory] llm-review outcome', {
+      status: 'source-message-missing',
+      conversationId: record.conversationId,
+      assistantId: record.assistantId
+    })
+    finishPendingReviewRecord(
+      {
+        convId: record.conversationId,
+        assistantId: record.assistantId,
+        userMessageId: record.userMessageId,
+        userText: ''
+      },
+      true
+    )
+    return
+  }
+
+  const context = findUserMemoryReviewContext(
+    conversation.messages,
+    record.assistantId,
+    userMessage.content
+  )
+  await scheduleUserMemoryLlmReview({
+    convId: record.conversationId,
+    assistantId: record.assistantId,
+    userMessageId: record.userMessageId,
+    userText: userMessage.content,
+    ...context
+  })
+}
+
+export async function retryPersistedUserMemoryReviews(): Promise<void> {
+  if (drainingPersistedReviews || isChatBusy()) return
+  drainingPersistedReviews = true
+  try {
+    const now = Date.now()
+    const records = readPendingReviewRecords()
+    const valid = records.filter((record) => {
+      const notExpired = now - record.enqueuedAt <= REVIEW_RECORD_TTL_MS
+      if (!notExpired) {
+        console.info('[user-memory] llm-review outcome', {
+          status: 'retry-expired',
+          conversationId: record.conversationId,
+          assistantId: record.assistantId
+        })
+        finishPendingReviewRecord(
+          {
+            convId: record.conversationId,
+            assistantId: record.assistantId,
+            userMessageId: record.userMessageId,
+            userText: ''
+          },
+          true
+        )
+      }
+      return notExpired
+    })
+    const due = valid
+      .filter((record) => record.nextAttemptAt <= now)
+      .slice(0, 1)
+    for (const record of due) {
+      await restorePendingReview(record)
+      if (isChatBusy()) break
+    }
+  } finally {
+    drainingPersistedReviews = false
+  }
+}
+
+export function startUserMemoryReviewRuntime(opts?: { scanIntervalMs?: number }): () => void {
+  stopUserMemoryReviewRuntime()
+  const interval = Math.max(5_000, opts?.scanIntervalMs || 30_000)
+  void retryPersistedUserMemoryReviews()
+  reviewRuntimeTimer = setInterval(() => {
+    void retryPersistedUserMemoryReviews()
+  }, interval)
+  return stopUserMemoryReviewRuntime
+}
+
+export function stopUserMemoryReviewRuntime(): void {
+  if (reviewRuntimeTimer) {
+    clearInterval(reviewRuntimeTimer)
+    reviewRuntimeTimer = null
   }
 }

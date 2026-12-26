@@ -141,6 +141,24 @@ function useIdleReviewSafe() {
   }, [])
 }
 
+function useUserMemoryReviewSafe() {
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    void import('@features/chat/services/userMemoryLlmReviewer')
+      .then((mod) => {
+        stop = mod.startUserMemoryReviewRuntime({ scanIntervalMs: 30_000 })
+      })
+      .catch((err) => console.error('[userMemoryReview start]', err))
+    return () => {
+      try {
+        stop?.()
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [])
+}
+
 /** Free RAM after idle: stop residual Forge + unload large Ollama models */
 function useIdleResourceRelease() {
   useEffect(() => {
@@ -168,6 +186,7 @@ export function AppShell() {
   const boot = useAppBoot()
   useLayerScheduleToasts()
   useAgendaDue()
+  useUserMemoryReviewSafe()
   const sidebarCollapsed = useUiChromeStore((s) => s.sidebarCollapsed)
   const toggleSidebar = useUiChromeStore((s) => s.toggleSidebar)
   const pluginsOpen = useUiChromeStore((s) => s.pluginsOpen)
