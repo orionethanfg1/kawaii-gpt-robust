@@ -5,6 +5,13 @@ import {
   createMemoryRecordId,
   type MemorySourceReference
 } from './memory-source-reference'
+import {
+  migrateLegacyGoalStrings,
+  extractExplicitDurableGoal,
+  upsertDurableGoal,
+  buildGoalsContextBlock,
+} from './memory-goals'
+import type { DurableGoal } from './memory-goals'
 /**
  * Long-term user memory for companion + harness continuity.
  *
@@ -51,6 +58,8 @@ export type UserMemory = {
   appearanceNotes?: string
   avatarScenes?: string[]
   goals?: string[]
+  /** M4 structured goals (status, progress, next step). */
+  durableGoals?: DurableGoal[]
   currentFocus?: string
   /** People the user talks about */
   people?: NamedPerson[]
@@ -259,6 +268,16 @@ export function buildSelectiveUserMemoryPrompt(
     }
   } catch {
     /* typed optional */
+  }
+
+  // M4 durable goals block when the turn is about goals / projects
+  try {
+    if (typedKind === 'goals' || /\b(meta|objetivo|proyecto|enfoque)\b/i.test(q)) {
+      const gBlock = buildGoalsContextBlock(mem.durableGoals)
+      if (gBlock) bits.push(gBlock)
+    }
+  } catch {
+    /* */
   }
 
   // Nickname / appearance only when asked
@@ -617,6 +636,18 @@ export function mergeUserMemory(
   if (patch.currentFocus) base.currentFocus = patch.currentFocus
   if (patch.goals?.length) {
     base.goals = dedupeStrings([...(base.goals || []), ...patch.goals], 12)
+  }
+  // M4: keep structured goals in sync with legacy strings; no silent harvest.
+  try {
+    base.durableGoals = migrateLegacyGoalStrings(base.durableGoals, base.goals)
+    if (patch.goals?.length) {
+      for (const title of patch.goals) {
+        const g = extractExplicitDurableGoal('mi objetivo es ' + title)
+        if (g) base.durableGoals = upsertDurableGoal(base.durableGoals, g)
+      }
+    }
+  } catch {
+    /* goals optional */
   }
   if (patch.likes?.length) {
     const cleaned = patch.likes.map(normalizeLikePhrase).filter(Boolean) as string[]

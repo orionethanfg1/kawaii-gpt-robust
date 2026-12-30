@@ -521,10 +521,37 @@ export function useConversationInitiative(enabledGate: boolean) {
           .filter((m) => m.role === 'user' && !isHarnessNoise(m))
           .slice(-6)
           .map((m) => String(m.content || '').slice(0, 240))
-        const activeGoals = (s.userMemory?.goals || [])
-          .map((goal) => String(goal || '').trim())
-          .filter(Boolean)
-          .slice(0, 4)
+        let activeGoals: string[] = []
+        try {
+          const { eligibleGoalTitles, migrateLegacyGoalStrings } = await import(
+            '@core/conversation/memory-goals'
+          )
+          const durable = migrateLegacyGoalStrings(
+            s.userMemory?.durableGoals,
+            s.userMemory?.goals
+          )
+          activeGoals = eligibleGoalTitles(durable, 4)
+          // Soft-write migration once if legacy strings existed without durable
+          if (
+            durable.length &&
+            (!(s.userMemory?.durableGoals || []).length) &&
+            (s.userMemory?.goals || []).length
+          ) {
+            try {
+              const { useSettingsStore } = await import('@shared/lib/stores/settingsStore')
+              useSettingsStore.getState().update({
+                userMemory: { ...s.userMemory, durableGoals: durable }
+              })
+            } catch {
+              /* optional persist */
+            }
+          }
+        } catch {
+          activeGoals = (s.userMemory?.goals || [])
+            .map((goal) => String(goal || '').trim())
+            .filter(Boolean)
+            .slice(0, 4)
+        }
         const currentFocus = String(s.userMemory?.currentFocus || '').trim()
         const lastUser = [...conv.messages].reverse().find((m) => m.role === 'user')
         const lastAsstMsg = [...conv.messages]

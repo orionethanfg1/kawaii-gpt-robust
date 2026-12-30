@@ -1,3 +1,10 @@
+## 0.12.0-beta rev.km
+
+- **M4 pure (objetivos durables):** módulo `memory-goals` con estado (active/paused/completed/abandoned), progreso, siguiente paso y aceptación. Migra `userMemory.goals` string sin inventar avances.
+- **Cableado:** retrieval tipado indexa `durableGoals`; prompt selectivo inyecta `[OBJETIVOS_DURABLES]` en turnos de metas; iniciativa usa títulos elegibles (solo active+accepted), con fallback a strings legacy.
+- **Sin recolección nueva:** extracción solo con frases explícitas (`mi meta es` / `mi objetivo es`); no convierte deseos casuales en metas.
+- **Validación:** tests M4 + suites memoria/documentos relacionadas.
+
 ## 0.12.0-beta rev.kl
 
 - **Lectura de archivo adjunto:** el modo leer-y-recordar declara que el archivo **ya** está en el turno; prohíbe pedir de nuevo el texto/archivo; inyecta muestra del inicio.

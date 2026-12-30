@@ -235,6 +235,24 @@ export const SettingsSchema = z.object({
       visualPrimaryPath: z.string().optional(),
       avatarScenes: z.array(z.string()).max(24).default([]),
       goals: z.array(z.string()).max(12).default([]),
+      durableGoals: z
+        .array(
+          z.object({
+            id: z.string(),
+            title: z.string(),
+            detail: z.string().optional(),
+            status: z.enum(['active', 'paused', 'completed', 'abandoned']),
+            source: z.enum(['user_explicit', 'import', 'assistant_proposed']),
+            accepted: z.boolean(),
+            progressNote: z.string().optional(),
+            nextStep: z.string().optional(),
+            lastAdvanceAt: z.number().optional(),
+            createdAt: z.number(),
+            updatedAt: z.number()
+          })
+        )
+        .max(24)
+        .optional(),
       currentFocus: z.string().optional(),
       people: z
         .array(

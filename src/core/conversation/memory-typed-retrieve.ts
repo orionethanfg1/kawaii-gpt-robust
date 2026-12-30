@@ -219,6 +219,17 @@ export function indexUserMemoryItems(mem?: UserMemory | null): TypedMemoryItem[]
   })
   ;(mem.goals || []).forEach((x, i) => push('goal', x, 0.8, 'goal', i))
   if (mem.currentFocus) push('goal', `enfoque:${mem.currentFocus}`, 0.7, 'focus', 0)
+  try {
+    const durable = (mem as { durableGoals?: Array<{ title?: string; status?: string; accepted?: boolean; progressNote?: string }> }).durableGoals || []
+    durable.forEach((g, i) => {
+      if (!g?.title || g.accepted === false) return
+      if (g.status && g.status !== 'active' && g.status !== 'paused') return
+      const text = g.progressNote ? `${g.title} — ${g.progressNote}` : String(g.title)
+      push('goal', text, 0.85, 'durable-goal', i)
+    })
+  } catch {
+    /* */
+  }
   ;(mem.people || []).forEach((p, i) => {
     const label = p.name + (p.relation ? ` (${p.relation})` : '')
     push('person', label, 0.8, 'ppl', i)

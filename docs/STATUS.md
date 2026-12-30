@@ -3,7 +3,7 @@
 | Campo | Valor |
 |-------|--------|
 | Versión | **0.12.0-beta** |
-| Revisión | **rev.kl** |
+| Revisión | **rev.km** |
 | Fuente de verdad del objetivo persistente | `docs/PERSISTENT-JARVIS-ROADMAP.md` |
 | Fecha de esta nota | 2026-12-26 |
 
@@ -15,7 +15,7 @@
 | M1 pure (write-gate, forgotten, harness reinicio) | **Cerrado** (rev.ke conserva `updatedAt` al migrar; E2E Electron real **abierto**) |
 | M2 pure + corpus + review queue/UI | **Cerrado** (ampliar corpus sigue siendo mejora continua) |
 | M3 retrieval tipado + cableado orquestador | **Cerrado** (rev.jo pure, **rev.jv** wire) |
-| M4 goals durables + iniciativa por objetivo | **Abierto** |
+| M4 goals durables + iniciativa por objetivo | **Pure cerrado (rev.km)**; falta UI de aceptación/edición y E2E iniciativa-por-objetivo |
 
 ## Continuar escribiendo (C)
 
