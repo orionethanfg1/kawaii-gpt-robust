@@ -1,3 +1,9 @@
+## 0.12.0-beta rev.kn
+
+- **M4 UI:** panel de memoria con objetivos durables (aceptar, estado, avance, siguiente paso, borrar).
+- **Sincronía:** alta/baja de meta actualiza `goals[]` y `durableGoals` juntos; migración one-shot al abrir el panel; clear borra ambos.
+- **Cableado:** mismos helpers pure de `memory-goals` que usa iniciativa/retrieval (sin lista huérfana).
+
 ## 0.12.0-beta rev.km
 
 - **M4 pure (objetivos durables):** módulo `memory-goals` con estado (active/paused/completed/abandoned), progreso, siguiente paso y aceptación. Migra `userMemory.goals` string sin inventar avances.

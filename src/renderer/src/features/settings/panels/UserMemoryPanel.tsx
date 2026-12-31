@@ -202,6 +202,200 @@ function ChipList({
   )
 }
 
+
+/** M4 UI — list/edit durable goals; always keeps goals[] titles in sync. */
+function DurableGoalsSection({
+  mem,
+  updateMemory
+}: {
+  mem: UserMemory
+  updateMemory: (patch: Partial<UserMemory>) => void
+}) {
+  const [progressDraft, setProgressDraft] = useState<Record<string, string>>({})
+  const [nextDraft, setNextDraft] = useState<Record<string, string>>({})
+
+  const rows = useMemo(() => {
+    try {
+      // sync migrate view without writing every render
+      const legacy = mem.goals || []
+      const durable = mem.durableGoals || []
+      const titles = new Set(durable.map((g) => g.title.toLowerCase()))
+      const merged = [...durable]
+      for (const title of legacy) {
+        const k = String(title || '').toLowerCase().trim()
+        if (!k || titles.has(k)) continue
+        merged.push({
+          id: 'legacy_' + k.slice(0, 24),
+          title: String(title).trim(),
+          status: 'active' as const,
+          source: 'user_explicit' as const,
+          accepted: true,
+          createdAt: 0,
+          updatedAt: 0
+        })
+        titles.add(k)
+      }
+      return merged
+    } catch {
+      return mem.durableGoals || []
+    }
+  }, [mem.durableGoals, mem.goals])
+
+  const persist = (next: NonNullable<UserMemory['durableGoals']>) => {
+    const goals = next
+      .filter((g) => g.status === 'active' || g.status === 'paused')
+      .map((g) => g.title)
+      .slice(0, 12)
+    updateMemory({ durableGoals: next, goals })
+  }
+
+  return (
+    <div className="rounded-lg border border-kawaii-border bg-white/90 p-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold text-kawaii-text">Objetivos durables</p>
+        <span className="text-[10px] text-kawaii-text-muted">
+          Iniciativa solo cita activas aceptadas
+        </span>
+      </div>
+      {rows.length === 0 ? (
+        <p className="text-[10px] text-kawaii-text-muted italic">
+          Ninguno aún. Añade una meta arriba o di «mi objetivo es…» en el chat.
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {rows.map((g) => (
+            <li
+              key={g.id}
+              className="border border-kawaii-border rounded-md px-2 py-1.5 bg-kawaii-surface/40 space-y-1"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="text-[11px] font-medium text-kawaii-text">
+                  {g.title}{' '}
+                  <span className="text-[10px] font-normal text-kawaii-text-muted">
+                    [{g.status}
+                    {!g.accepted ? ' · pendiente' : ''}]
+                  </span>
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {!g.accepted ? (
+                    <button
+                      type="button"
+                      className="text-[10px] px-1.5 py-0.5 rounded border border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                      onClick={() => {
+                        const next = (mem.durableGoals || rows).map((x) =>
+                          x.id === g.id || x.title === g.title
+                            ? { ...x, accepted: true, updatedAt: Date.now() }
+                            : x
+                        )
+                        persist(next as NonNullable<UserMemory['durableGoals']>)
+                      }}
+                    >
+                      Aceptar
+                    </button>
+                  ) : null}
+                  {(['active', 'paused', 'completed', 'abandoned'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      className={
+                        'text-[10px] px-1.5 py-0.5 rounded border ' +
+                        (g.status === st
+                          ? 'border-kawaii-primary text-kawaii-primary'
+                          : 'border-kawaii-border text-kawaii-text-muted hover:bg-white')
+                      }
+                      onClick={() => {
+                        void (async () => {
+                          const { markGoalStatus, migrateLegacyGoalStrings } = await import(
+                            '@core/conversation/memory-goals'
+                          )
+                          const base = migrateLegacyGoalStrings(mem.durableGoals, mem.goals)
+                          persist(markGoalStatus(base, g.id.startsWith('legacy_') ? g.title : g.id, st))
+                        })()
+                      }}
+                    >
+                      {st === 'active'
+                        ? 'Activa'
+                        : st === 'paused'
+                          ? 'Pausa'
+                          : st === 'completed'
+                            ? 'Hecha'
+                            : 'Drop'}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="text-kawaii-text-muted hover:text-rose-600"
+                    title="Eliminar"
+                    onClick={() => {
+                      const next = (mem.durableGoals || []).filter(
+                        (x) => x.id !== g.id && x.title.toLowerCase() !== g.title.toLowerCase()
+                      )
+                      const goals = (mem.goals || []).filter(
+                        (title) => title.toLowerCase() !== g.title.toLowerCase()
+                      )
+                      updateMemory({ durableGoals: next, goals })
+                    }}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+              {g.progressNote ? (
+                <p className="text-[10px] text-kawaii-text-muted">Avance: {g.progressNote}</p>
+              ) : null}
+              {g.nextStep ? (
+                <p className="text-[10px] text-kawaii-text-muted">Siguiente: {g.nextStep}</p>
+              ) : null}
+              <div className="flex flex-wrap gap-1">
+                <input
+                  className="input-kawaii text-[10px] flex-1 min-w-[8rem]"
+                  placeholder="Nota de avance"
+                  value={progressDraft[g.id] ?? ''}
+                  onChange={(e) =>
+                    setProgressDraft((d) => ({ ...d, [g.id]: e.target.value }))
+                  }
+                />
+                <input
+                  className="input-kawaii text-[10px] flex-1 min-w-[8rem]"
+                  placeholder="Siguiente paso"
+                  value={nextDraft[g.id] ?? ''}
+                  onChange={(e) => setNextDraft((d) => ({ ...d, [g.id]: e.target.value }))}
+                />
+                <button
+                  type="button"
+                  className="text-[10px] px-2 py-1 rounded border border-kawaii-border hover:bg-white"
+                  onClick={() => {
+                    void (async () => {
+                      const { noteGoalProgress, migrateLegacyGoalStrings } = await import(
+                        '@core/conversation/memory-goals'
+                      )
+                      const base = migrateLegacyGoalStrings(mem.durableGoals, mem.goals)
+                      const key = g.id.startsWith('legacy_') ? g.title : g.id
+                      persist(
+                        noteGoalProgress(
+                          base,
+                          key,
+                          progressDraft[g.id] || g.progressNote || 'avance manual',
+                          nextDraft[g.id] || g.nextStep
+                        )
+                      )
+                      setProgressDraft((d) => ({ ...d, [g.id]: '' }))
+                      setNextDraft((d) => ({ ...d, [g.id]: '' }))
+                    })()
+                  }}
+                >
+                  Guardar avance
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+
 export function UserMemoryPanel() {
   const settings = useSettingsStore((s) => s.settings)
   const mem = settings.userMemory || { facts: [] }
@@ -350,6 +544,22 @@ export function UserMemoryPanel() {
   const [showSensitiveMood, setShowSensitiveMood] = useState(false)
   useEffect(() => {
     return subscribeMemoryCollectStatus(() => setCollectStatusTick((n) => n + 1))
+  }, [])
+  // M4: one-shot migrate string goals → durableGoals so UI and initiative see the same list
+  useEffect(() => {
+    void (async () => {
+      try {
+        const { migrateLegacyGoalStrings } = await import('@core/conversation/memory-goals')
+        const um = useSettingsStore.getState().settings.userMemory
+        const next = migrateLegacyGoalStrings(um?.durableGoals, um?.goals)
+        if (next.length && !(um?.durableGoals || []).length && (um?.goals || []).length) {
+          updateMemory({ durableGoals: next })
+        }
+      } catch {
+        /* */
+      }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const lastCollect = getLastMemoryCollectStatus()
   void collectStatusTick
@@ -650,6 +860,7 @@ export function UserMemoryPanel() {
       nicknames: [],
       pendingNickname: undefined,
       goals: [],
+      durableGoals: [],
       currentFocus: undefined,
       likes: [],
       favorites: [],
@@ -1831,13 +2042,18 @@ export function UserMemoryPanel() {
           />
         </div>
         <div className="rounded-lg border border-kawaii-border bg-white/90 p-2.5 space-y-1.5">
-          <p className="text-[11px] font-semibold">Metas</p>
+          <p className="text-[11px] font-semibold">Metas (lista corta)</p>
           <ChipList
             items={mem.goals || []}
             empty="—"
-            onRemove={(i) =>
-              updateMemory({ goals: (mem.goals || []).filter((_, idx) => idx !== i) })
-            }
+            onRemove={(i) => {
+              const removed = (mem.goals || [])[i]
+              const goals = (mem.goals || []).filter((_, idx) => idx !== i)
+              const durableGoals = (mem.durableGoals || []).filter(
+                (g) => g.title.toLowerCase() !== String(removed || '').toLowerCase()
+              )
+              updateMemory({ goals, durableGoals })
+            }}
           />
           <input
             className="input-kawaii w-full text-[10px]"
@@ -1845,16 +2061,41 @@ export function UserMemoryPanel() {
             onChange={(e) => setGoalDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && goalDraft.trim()) {
-                updateMemory({
-                  goals: [...(mem.goals || []), goalDraft.trim()].slice(0, 12)
-                })
-                setGoalDraft('')
+                void (async () => {
+                  try {
+                    const {
+                      createDurableGoal,
+                      upsertDurableGoal,
+                      migrateLegacyGoalStrings
+                    } = await import('@core/conversation/memory-goals')
+                    const g = createDurableGoal({
+                      title: goalDraft.trim(),
+                      source: 'user_explicit',
+                      accepted: true
+                    })
+                    const base = migrateLegacyGoalStrings(mem.durableGoals, mem.goals)
+                    const durableGoals = g ? upsertDurableGoal(base, g) : base
+                    const goals = [...(mem.goals || [])]
+                    if (g && !goals.some((x) => x.toLowerCase() === g.title.toLowerCase())) {
+                      goals.unshift(g.title)
+                    }
+                    updateMemory({ goals: goals.slice(0, 12), durableGoals })
+                  } catch {
+                    updateMemory({
+                      goals: [...(mem.goals || []), goalDraft.trim()].slice(0, 12)
+                    })
+                  }
+                  setGoalDraft('')
+                })()
               }
             }}
             placeholder="+"
           />
         </div>
       </div>
+
+      {/* M4 — Objetivos durables (estado + progreso); lo que ve iniciativa */}
+      <DurableGoalsSection mem={mem} updateMemory={updateMemory} />
 
       {/* People */}
       <div className="rounded-lg border border-kawaii-border bg-white/90 p-3 space-y-2">
